@@ -3,14 +3,41 @@ import Icon from '../components/Icon';
 
 export const catalog = __STUDIES__;
 
-export async function getVolume(entry, signal) {
+export async function getVolume(entry, signal, onProgress) {
   // Build the volume request only from the trusted catalog.
   if (!catalog.includes(entry)) throw new Error('Study unavailable.');
   const response = await fetch('./library/' + entry.key + '.nii.gz', {
     mode: 'same-origin', credentials: 'omit', redirect: 'error', signal, referrerPolicy: 'no-referrer',
   });
   if (!response.ok) throw new Error('Could not download the public study. Please try again.');
-  const content = await response.blob();
+  let content;
+  if (response.body && onProgress) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let received = 0;
+    let previous = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        if (received > 64 * 1024 * 1024) {
+          await reader.cancel();
+          throw new Error('This study exceeds the size limit.');
+        }
+        chunks.push(value);
+        const percent = Math.min(99, Math.floor(received / entry.bytes * 100));
+        if (percent !== previous) {
+          onProgress(percent);
+          previous = percent;
+        }
+      }
+    } finally { reader.releaseLock(); }
+    content = new Blob(chunks);
+    onProgress(100);
+  } else {
+    content = await response.blob();
+  }
   // Some static hosts add a gzip Content-Encoding header to an already gzipped file.
   const signature = new Uint8Array(await content.slice(0, 2).arrayBuffer());
   const compressed = signature[0] === 0x1f && signature[1] === 0x8b;

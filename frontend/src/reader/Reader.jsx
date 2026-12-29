@@ -24,6 +24,7 @@ const Study = React.forwardRef(function Study({ pane, position, changed, control
   const [frame, setFrame] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(null);
   const [drag, setDrag] = useState(false);
   const input = useRef(null);
   const canvas = useRef(null);
@@ -48,10 +49,11 @@ const Study = React.forwardRef(function Study({ pane, position, changed, control
     setBusy(true);
     loading(pane, true);
     setError('');
+    setProgress(fromLibrary ? 0 : null);
     controller.current = new AbortController();
     try {
       const entry = fromLibrary ? files[0] : null;
-      const file = entry ? await getVolume(entry, controller.current.signal) : files[0];
+      const file = entry ? await getVolume(entry, controller.current.signal, setProgress) : files[0];
       const result = await openStudy(file);
       if (entry) {
         result.entry = entry;
@@ -63,8 +65,8 @@ const Study = React.forwardRef(function Study({ pane, position, changed, control
       adjust(INITIAL, false);
       changed(pane, true, entry);
     } catch (e) {
-      setError(e.message);
-    } finally { setBusy(false); loading(pane, false); }
+      if (e.name !== 'AbortError') setError(e.message);
+    } finally { setProgress(null); setBusy(false); loading(pane, false); }
   }
 
   function changeZoom(n) {
@@ -125,7 +127,14 @@ const Study = React.forwardRef(function Study({ pane, position, changed, control
         <span>or drop a file here</span>
       </button>}
     </div>
-    {busy && <p className="notice" role="status">Opening study…</p>}
+    {busy && (progress !== null && progress < 100
+      ? <div className="notice transfer">
+          <label>Downloading scan · {progress}%
+            <progress value={progress} max="100" aria-label={'Panel ' + (position ? 'B' : 'A') + ' download'} />
+          </label>
+          <button type="button" className="small" onClick={() => controller.current?.abort()}>Cancel</button>
+        </div>
+      : <p className="notice" role="status">Opening study…</p>)}
     {error && <p role="alert" className="notice error">{error}{study && ' Your previous image is still open.'}</p>}
     {study && <div className="settings">
       {study.frames > 1 && <Range label={study.kind === 'NIfTI' ? 'Slice' : 'Frame'}

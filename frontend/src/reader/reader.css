@@ -255,3 +255,7 @@ footer .actions { gap: 17px; }
   .library-strip .actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
   .library-strip .actions button:first-child { grid-column: 1 / -1; }
 }
+
+.transfer { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.transfer label { flex: 1; min-width: 0; font-size: 13px; }
+.transfer progress { display: block; width: 100%; height: 8px; margin-top: 5px; accent-color: var(--accent); }
