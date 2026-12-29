@@ -1,0 +1,46 @@
+MedGamma • Public imaging library
+
+These are de-identified research scans. The collection has seven source examinations.
+Only the T2 image and ADC map come from the same exam.
+The images are for exploring the viewer and have no associated clinical report.
+
+AMOS — abdominal CT and MRI
+  Yuanfeng Ji, Haotian Bai, Jie Yang, et al. (2022). AMOS: A Large-Scale
+  Abdominal Multi-Organ Benchmark for Versatile Medical Image Segmentation.
+  Dataset by Yuanfeng Ji (HKU), Zenodo, https://doi.org/10.5281/zenodo.7262581
+  Paper and de-identification details at https://arxiv.org/abs/2206.08023
+  The four AMOS source scans and these adaptations use CC BY 4.0
+  https://creativecommons.org/licenses/by/4.0/
+
+  ct-abdomen-a  amos22/imagesTr/amos_0088.nii.gz
+  ct-abdomen-b  amos22/imagesTr/amos_0156.nii.gz
+  mr-abdomen-a  amos22/imagesTr/amos_0540.nii.gz
+  mr-abdomen-b  amos22/imagesVa/amos_0573.nii.gz
+
+Medical Segmentation Decathlon (MSD)
+  Amber L. Simpson, Michela Antonelli, Spyridon Bakas, et al. (2019).
+  A large annotated medical image dataset for the development and evaluation
+  of segmentation algorithms. https://doi.org/10.48550/arXiv.1902.09063
+  Medical Segmentation Decathlon accessed on 29 December 2026 from
+  https://registry.opendata.aws/msd/
+  The three MSD source examinations and four adapted volumes use CC BY-SA 4.0
+  https://creativecommons.org/licenses/by-sa/4.0/
+
+  ct-spleen      Task09_Spleen/imagesTs/spleen_15.nii.gz
+                  Memorial Sloan Kettering Cancer Center
+  mr-heart       Task02_Heart/imagesTr/la_007.nii.gz
+                  King’s College London
+  mr-prostate-t2 and mr-prostate-adc
+                  Task05_Prostate/imagesTr/prostate_16.nii.gz
+                  Radboud University, Nijmegen Medical Centre
+
+Changes by MedGamma
+  Reordered volume axes for display, replaced all NIfTI source headers and
+  removed descriptive metadata, separated the two prostate MRI channels,
+  averaged each two-by-two in-plane CT block, and mapped intensities to
+  eight-bit grayscale (CT from -180 to 300, MRI from the 0.1st to 99.9th
+  percentile). The resulting NIfTI files preserve all slices. Pixel values
+  are for viewing only and cannot be used for quantitative measurements.
+  PNG previews reproduce the middle slice of each adapted volume.
+  These licenses apply to the corresponding volumes and PNG previews. The original data
+  providers do not endorse this viewer. No warranty is provided.

@@ -1,5 +1,6 @@
 """Browser checks for the production build. Only generated pixels and text enter the page."""
 import functools
+import json
 import os
 from pathlib import Path
 import shutil
@@ -43,7 +44,13 @@ def verify(browser, url, directory, width):
     page.on('request', lambda r: errors.append('Unexpected request') if not r.url.startswith(url) else None)
     page.goto(url)
     page.get_by_text('Compare your studies').wait_for()
-    page.on('request', lambda request: errors.append('Network activity after load'))
+    allowed = {url + 'library/' + file.name for file in (ROOT / 'frontend/dist/library').glob('*.png')}
+    downloads = []
+    def check_request(request):
+        if request.url not in allowed or request.method != 'GET' or request.post_data is not None:
+            errors.append('Unexpected request after load')
+        downloads.append(request.url)
+    page.on('request', check_request)
     assert page.locator('canvas').count() == 0
     assert page.evaluate('document.body.scrollWidth <= window.innerWidth')
     if base := os.environ.get('SCREENSHOT_DIR'):
@@ -93,6 +100,50 @@ def verify(browser, url, directory, width):
     assert page.locator('canvas').count() == 0
     assert all(field.input_value() == '' for field in page.locator('textarea').all())
     assert page.evaluate('!localStorage.length && !sessionStorage.length')
+    assert not downloads, 'Unexpected request while reading local files'
+    catalog = ROOT / 'frontend/dist/library/catalog.json'
+    if catalog.exists():
+        records = json.loads(catalog.read_text())
+        assert [r['modality'] for r in records].count('CT') == 3
+        assert [r['modality'] for r in records].count('MRI') == 5
+        allowed.update(url + 'library/' + entry['key'] + '.nii.gz' for entry in records)
+        page.get_by_role('button', name='Images', exact=True).click()
+        page.get_by_role('button', name='Open CT', exact=True).click()
+        page.get_by_text('CT · Abdomen · spleen set', exact=False).first.wait_for()
+        page.get_by_role('button', name='Clear all').click()
+        page.get_by_role('button', name='Open paired MRI').click()
+        page.get_by_text('Two views of the same', exact=False).wait_for()
+        assert page.get_by_label('Slice', exact=True).count() == 2
+        page.get_by_label('Slice', exact=True).first.fill('5')
+        assert page.get_by_label('Slice', exact=True).last.input_value() == '5'
+        page.get_by_label('Slice', exact=True).last.fill('11')
+        assert page.get_by_label('Slice', exact=True).first.input_value() == '11'
+        if base:
+            page.screenshot(path=str(Path(base) / f'medgemma-pair-{width}.png'), full_page=True)
+        for index, item in enumerate(records):
+            position = index % 2
+            slot = 'AB'[position]
+            page.get_by_role('button', name='Browse scans').click()
+            page.locator('dialog[open]').wait_for()
+            if index == 0 and base:
+                page.screenshot(path=str(Path(base) / f'medgemma-gallery-{width}.png'))
+            name = item['modality'] + ' ' + item['name'] + ' in panel ' + slot
+            page.get_by_role('button', name=name, exact=True).click()
+            article = page.locator('.pair .study').nth(position)
+            article.get_by_text(item['modality'] + ' · ' + item['name'], exact=False).wait_for()
+            slider = article.get_by_label('Slice', exact=True)
+            assert int(slider.get_attribute('max')) == item['slices']
+            frame = article.locator('canvas')
+            assert frame.evaluate('(c) => c.getContext("2d").getImageData(0,0,c.width,c.height).data.some((x,i) => i%4===0 && x>10)')
+            original = frame.evaluate('(c) => c.toDataURL()')
+            goal = '3' if slider.input_value() == '2' else '2'
+            slider.fill(goal)
+            assert slider.input_value() == goal
+            page.wait_for_function('([i, original]) => document.getElementById("frame-" + i).toDataURL() !== original',
+                                   arg=[position, original])
+            assert page.evaluate('document.body.scrollWidth <= window.innerWidth')
+        page.get_by_role('button', name='Clear all').click()
+        assert page.locator('canvas').count() == 0
     assert not errors, errors
     print(f'Passed {width}px')
     page.close()

@@ -3,6 +3,7 @@ import { diffWordsWithSpace } from 'diff';
 import Icon from '../components/Icon';
 import { drawFrame, IMAGE_TYPES, openStudy, openText, TEXT_LIMIT } from './files';
 import PrivateAnalysis from './PrivateAnalysis';
+import { catalog, Credits, getVolume, Library } from './Library';
 import './reader.css';
 
 const LABELS = ['Earlier', 'Later'];
@@ -18,7 +19,7 @@ function Range({ label, min = 20, max = 220, value, change, suffix = '%' }) {
   </label>;
 }
 
-function Study({ pane, position, changed, controls, adjust, disabled }) {
+const Study = React.forwardRef(function Study({ pane, position, changed, controls, adjust, disabled, loading, syncFrame }, ref) {
   const [study, setStudy] = useState(null);
   const [frame, setFrame] = useState(0);
   const [error, setError] = useState('');
@@ -28,31 +29,42 @@ function Study({ pane, position, changed, controls, adjust, disabled }) {
   const canvas = useRef(null);
   const pan = useRef(null);
   const token = useRef(0);
+  const controller = useRef(null);
   const title = LABELS[position];
   const { zoom, x, y, brightness, contrast, inverted } = controls;
 
-  useEffect(() => () => { token.current++; }, []);
+  useEffect(() => () => { token.current++; controller.current?.abort(); }, []);
   useEffect(() => () => study?.image?.close(), [study]);
   useEffect(() => {
     if (study && canvas.current) drawFrame(canvas.current, study, frame);
   }, [study, frame]);
 
-  async function load(files) {
+  React.useImperativeHandle(ref, () => ({ open: entry => load([entry], true), setFrame, frame }));
+
+  async function load(files, fromLibrary = false) {
     if (!files.length || disabled || busy) return;
     if (files.length !== 1) { setError('Choose one file for each side.'); return; }
     const request = ++token.current;
     setBusy(true);
+    loading(pane, true);
     setError('');
+    controller.current = new AbortController();
     try {
-      const result = await openStudy(files[0]);
+      const entry = fromLibrary ? files[0] : null;
+      const file = entry ? await getVolume(entry, controller.current.signal) : files[0];
+      const result = await openStudy(file);
+      if (entry) {
+        result.entry = entry;
+        result.limits = [0, 255];
+      }
       if (request !== token.current) { result.image?.close(); return; }
       setStudy(result);
       setFrame(Math.floor(result.frames / 2));
       adjust(INITIAL, false);
-      changed(pane, true);
+      changed(pane, true, entry);
     } catch (e) {
       setError(e.message);
-    } finally { setBusy(false); }
+    } finally { setBusy(false); loading(pane, false); }
   }
 
   function changeZoom(n) {
@@ -72,9 +84,10 @@ function Study({ pane, position, changed, controls, adjust, disabled }) {
 
   return <article className="study" aria-label={title + ' study'}>
     <div className="pane-header">
-      <h2><span className="tag">{position ? 'B' : 'A'}</span>{title} study</h2>
+      <h2><span className="tag">{position ? 'B' : 'A'}</span>{study?.entry
+        ? study.entry.modality + ' · ' + study.entry.name : title + ' study'}</h2>
       {study && <div className="actions">
-        <button disabled={disabled || busy} onClick={() => input.current.click()}>Replace</button>
+        <button disabled={disabled || busy} onClick={() => input.current.click()}>File…</button>
         <button aria-label={'Clear ' + title.toLowerCase() + ' study'} disabled={disabled || busy}
           onClick={() => { setStudy(null); setError(''); adjust(INITIAL, false); changed(pane, false); }}>
           <Icon name="x" />
@@ -100,7 +113,7 @@ function Study({ pane, position, changed, controls, adjust, disabled }) {
             style={{ transform: 'translate(' + x + '%, ' + y + '%) scale(' + zoom / 100 + ')',
               filter: 'brightness(' + brightness + '%) contrast(' + contrast + '%) invert(' + Number(inverted) + ')' }} />
         </div>
-        <span className="file-info">{study.kind} · {study.width} × {study.height} px</span>
+        <span className="file-info">{study.entry ? study.entry.source + ' · Public' : study.kind} · {study.width} × {study.height} px</span>
         <div className="zoom">
           <button aria-label="Zoom out" disabled={zoom <= 100} onClick={() => changeZoom(zoom - 25)}>−</button>
           <button title="Fit to window" aria-label="Fit to window" onClick={() => changeZoom(100)}>{zoom}%</button>
@@ -112,11 +125,12 @@ function Study({ pane, position, changed, controls, adjust, disabled }) {
         <span>or drop a file here</span>
       </button>}
     </div>
+    {busy && <p className="notice" role="status">Opening study…</p>}
     {error && <p role="alert" className="notice error">{error}{study && ' Your previous image is still open.'}</p>}
     {study && <div className="settings">
       {study.frames > 1 && <Range label={study.kind === 'NIfTI' ? 'Slice' : 'Frame'}
         value={frame + 1} min={1} max={study.frames} suffix={'/' + study.frames}
-        change={n => { if (!disabled) { setFrame(n - 1); changed(pane, true); } }} />}
+        change={n => { if (!disabled) { setFrame(n - 1); syncFrame(n - 1); changed(pane, true); } }} />}
       <Range label="Brightness" value={brightness} change={n => adjust({ brightness: n })} />
       <Range label="Contrast" value={contrast} change={n => adjust({ contrast: n })} />
       <div className="actions">
@@ -126,7 +140,7 @@ function Study({ pane, position, changed, controls, adjust, disabled }) {
       </div>
     </div>}
   </article>;
-}
+});
 
 function TextInput({ value, change, position }) {
   const [error, setError] = useState('');
@@ -207,14 +221,38 @@ function Images() {
   const [swapped, setSwapped] = useState(false);
   const [revision, setRevision] = useState(0);
   const [sending, setSending] = useState(false);
+  const [sources, setSources] = useState([null, null]);
+  const [pending, setPending] = useState([false, false]);
+  const viewers = useRef([]);
+  const hasPublic = sources.some(Boolean);
+  const pair = new Set(sources.map(entry => entry?.key));
+  const isPair = pair.has('mr-prostate-t2') && pair.has('mr-prostate-adc');
+  const loading = (pane, busy) => setPending(prev => prev.map((v, i) => i === pane ? busy : v));
   const order = swapped ? [1, 0] : [0, 1];
   const both = loaded.every(Boolean);
-  function changed(pane, exists) {
+  useEffect(() => {
+    if (!isPair) return;
+    setLinked(true);
+    setControl([INITIAL, INITIAL]);
+    const active = viewers.current[0];
+    viewers.current[1]?.setFrame(active.frame);
+  }, [isPair]);
+  function changed(pane, exists, source) {
+    if (source !== undefined || !exists) {
+      setSources(previous => previous.map((v, i) => i === pane ? source : v));
+      setLinked(false);
+    }
     setRevision(n => n + 1);
     setLoaded(previous => previous.map((v, i) => i === pane ? exists : v));
     if (!exists) setLinked(false);
   }
   return <>
+    {catalog.length > 0 && <Library loaded={order.map(pane => loaded[pane])}
+      disabled={sending || pending.some(Boolean)} open={(position, entry) => viewers.current[order[position]]?.open(entry)} />}
+    {hasPublic && <p className="public-warning" role="status">{isPair
+      ? 'Two views of the same prostate MRI exam. Move a slice control to explore the T2 image and ADC map together.'
+      : (sources[0] && sources[0] === sources[1]) ? 'Both panels show the same public scan.'
+      : 'Public scans come from different exams. They cannot show how one person’s condition changed.'}</p>}
     <div className="toolbar">
       <p>PNG, JPEG, uncompressed grayscale DICOM or NIfTI (.nii, .nii.gz)</p>
       <div className="actions">
@@ -222,23 +260,29 @@ function Images() {
           <input type="checkbox" disabled={!both} checked={linked}
             onChange={e => {
               setLinked(e.target.checked);
-              if (e.target.checked) setControl([control[order[0]], control[order[0]]]);
+              if (e.target.checked) {
+                setControl([control[order[0]], control[order[0]]]);
+                if (isPair) viewers.current[order[1]].setFrame(viewers.current[order[0]].frame);
+              }
             }} />
           Link views
         </label>
-        <button className="outlined" disabled={!loaded.some(Boolean) || sending}
+        <button className="outlined" disabled={!loaded.some(Boolean) || sending || pending.some(Boolean)}
           onClick={() => { setSwapped(!swapped); setRevision(n => n + 1); }}>⇄ Swap studies</button>
       </div>
     </div>
     <div className="pair">
       {order.map((pane, position) => <Study key={pane} pane={pane} position={position}
+        ref={node => { viewers.current[pane] = node; }} loading={loading}
+        syncFrame={frame => { if (linked && isPair) viewers.current[1 - pane]?.setFrame(frame); }}
         disabled={sending} changed={changed} controls={control[pane]} adjust={(patch, link = linked) =>
           setControl(prev => prev.map((value, i) => i === pane || link ? { ...value, ...patch } : value))} />)}
     </div>
     <p className="note"><Icon name="info" size={17} />
       Views use the file’s pixel order. Images are not automatically aligned or matched to physical scale.
       Check orientation and slice selection before comparing.</p>
-    {import.meta.env.DEV && import.meta.env.MODE === 'private' &&
+    {catalog.length > 0 && <Credits />}
+    {import.meta.env.DEV && import.meta.env.MODE === 'private' && !hasPublic && !pending.some(Boolean) &&
       <PrivateAnalysis key={revision} ready={loaded.some(Boolean)} sending={sending} setSending={setSending} />}
   </>;
 }
@@ -264,9 +308,11 @@ export default function Reader() {
     </div></header>
     <main className="wrap" onInput={() => setMessage('')}>
       <h1>Compare your studies</h1>
-      <p className="intro">{import.meta.env.MODE === 'private'
+      <p className="intro">When my dad was ill, I wanted to see his scans side by side and find the words that changed
+        between reports. I built this so I could do both in one place.{' '}
+        {import.meta.env.MODE === 'private'
         ? 'Files stay in this tab unless you explicitly send a preview for analysis.'
-        : 'Open CT or MRI images side by side, or compare two written reports. Your files and text stay in this tab.'}</p>
+        : 'Your own images and reports stay in this tab.'}</p>
       <nav aria-label="Choose a comparison">
         {['Images', 'Reports'].map(label =>
           <button key={label} aria-pressed={tab === label} onClick={() => { setTab(label); setMessage(''); }}>

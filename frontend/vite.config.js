@@ -1,9 +1,14 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { existsSync, readFileSync } from 'node:fs';
+
+const catalog = new URL('./library-public/library/catalog.json', import.meta.url);
+const studies = existsSync(catalog) ? JSON.parse(readFileSync(catalog, 'utf8')) : [];
 
 export default defineConfig({
   base: './',
-  publicDir: false,
+  publicDir: 'library-public',
+  define: { __STUDIES__: JSON.stringify(studies) },
   build: { modulePreload: false },
   plugins: [
     react(),
@@ -26,7 +31,7 @@ export default defineConfig({
           injectTo: 'head-prepend',
           attrs: {
             'http-equiv': 'Content-Security-Policy',
-            content: "default-src 'self'; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'",
+            content: "default-src 'self'; connect-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'",
           },
         }];
       },
