@@ -1,20 +1,26 @@
 # MedGamma Radiology
 
-I built this while my dad was ill. I wanted to look at his scans side by side and check which words had changed between reports.
+**[Open the CT and MRI reader](https://www.mananagarwal.in/ai-tinkering/radiology/)** · [All apps](https://www.mananagarwal.in/apps/)
 
-[Open the reader](https://www.mananagarwal.in/ai-tinkering/radiology/) to explore public CT and MRI volumes or use your own files. The public reader has no upload endpoint, accounts, tracking scripts or model inference.
+When my dad was ill, I wanted to put his scans side by side and find the words that changed between two reports. I built this browser tool to do both. You can start with eight public scans without opening a personal file or creating an account.
 
-This is a viewing aid for personal use. It cannot diagnose a condition or guide treatment. Ask a qualified clinician to interpret your studies.
+**For personal review only.** The reader cannot diagnose a condition or guide treatment. Ask a qualified clinician to interpret your studies.
 
-## Using the reader
+## Try it
 
-1. In **Images**, choose one earlier and one later file. Zoom in, drag to pan, adjust brightness or contrast, or invert a view. **Link views** applies the earlier image’s display settings to both panels. The frame controls stay independent for personal files.
-2. In **Reports**, paste the earlier and later text or open UTF-8 text files. **Compare wording** marks removed and added words. The comparison operates on text only. A wording change alone cannot establish a medical change.
-3. **Swap studies** and **Swap reports** reverse their respective panels. **Clear all** closes both images and clears both reports. Switching between tabs preserves work while the page is open.
+1. **Open two views.** In **Images**, select **Open paired MRI** and move either **Slice** slider. Both panels show the same slice from one exam. To use your own files, choose **Clear all** and open an earlier image in A and a later one in B.
+2. **Look closer.** On a phone, switch between **Side by side** and **Stacked** once both panels are filled. Use **+** to zoom, then drag to pan. Adjust brightness, contrast or inversion. **Link views** copies A’s display settings to B and keeps them together. Personal files keep independent slice controls.
+3. **Compare text.** In **Reports**, paste two reports or open plain text files. Select **Compare wording** to mark additions and removals. A wording change alone cannot establish a medical change.
 
-The static build keeps your personal data in memory. Your file contents and report text never go into browser storage or network requests. Use a trusted browser and device. Be mindful of extensions, screenshots, shared computers and identifiers embedded in images.
+Tab to an image and use **+** or **−** to zoom, the **arrow keys** to pan and **0** to fit. **Swap studies** or **Swap reports** reverses the order. Switching tabs preserves your work. **Clear all** closes both studies and clears both reports.
 
-### Public scan library
+## Privacy
+
+The public reader processes personal files in this tab. It keeps file contents and report text out of network requests and browser storage. The public build has no model inference or upload endpoint. Use a trusted browser and device, especially if files contain identifiers. Be mindful of extensions, shared screens and screenshots.
+
+MedGamma is the viewer. MedGemma is an optional model for a separate, privately configured developer setup. Sending image previews to that service requires explicit consent and can incur charges.
+
+## Public scan library
 
 Choose **Browse scans** to open a study in A or B. **Open CT** starts with an abdominal CT. **Open paired MRI** opens a T2 image and an ADC map from one prostate exam with synchronized slice controls. The other studies are independent. They cannot demonstrate changes over time in one person.
 
@@ -23,7 +29,7 @@ Choose **Browse scans** to open a study in A or B. **Open CT** starts with an ab
 
 The reader downloads only the public volumes you select. These copies use fresh headers and eight-bit display values, with lower in-plane resolution for CT. All source slices are retained. See [STUDIES.txt](STUDIES.txt) for provenance, file names, contributing institutions and changes.
 
-### Supported input
+## Supported input
 
 | Input | Limits and display behavior |
 | --- | --- |
@@ -34,77 +40,17 @@ The reader downloads only the public volumes you select. These copies use fresh 
 
 All image files have a 32 MiB limit. Each frame is limited to 12 megapixels and 8,192 pixels per edge, with at most 4,096 frames. Grayscale data without a supported window uses the selected frame's intensity range. The reader displays pixel order without anatomical reorientation, image registration, physical scale correction or alignment. It does not combine a folder of DICOM slices into a volume.
 
-## Run locally or host the reader
+## Run locally
 
-Use Node.js 20.19 or 22.12+ and npm. To include the public scan library, run these commands first from the project root with Python 3.11+, curl, NumPy, nibabel and Pillow. The setup script installs the Python dependencies and does not require model credentials.
-
-```sh
-./setup.sh
-.venv/bin/python scripts/build_studies.py
-```
-
-The builder fetches about 70 MB of specific byte ranges from the publishers, verifies each original with SHA-256 and builds the viewer files in `frontend/library-public/library/`. The original archives are never downloaded in full. Add `--cache PATH` to reuse verified sources. Generated assets are excluded from Git. Skipping this step builds a smaller reader for your own files only.
-
-Build and preview the static reader from the repository root.
+For a reader that opens your own files, use Node.js 20.19+ on the 20.x line or 22.12+ with npm.
 
 ```sh
-cd frontend
+git clone https://github.com/manan0308/medgemma-radiology.git
+cd medgemma-radiology/frontend
 npm ci
-npm run build
-npm run preview
+npm run dev
 ```
 
-Open [the local reader](http://127.0.0.1:4173/). For a VPS, publish **only the contents of `frontend/dist/`** to a static HTTPS directory ending with a slash, such as `/ai-tinkering/radiology/`. Vite emits relative asset URLs. Include the generated `library/` directory, its `LICENSE.txt` and its static `.nii.gz` files when publishing with the library. The public build excludes private inference code and limits file requests to the same origin. Keep analytics, proxy script injection and external assets off this route.
+Open [127.0.0.1:5173](http://127.0.0.1:5173/). Use `npm run build` and `npm run preview` in `frontend/` to check the production build at [127.0.0.1:4173](http://127.0.0.1:4173/).
 
-To work on the reader use `npm run dev`. The entry point is `frontend/src/reader/Reader.jsx`.
-
-## Optional private MedGemma integration
-
-MedGamma is the viewer. MedGemma is the optional model. **The public build cannot invoke it.** Private mode is for a trusted developer machine with explicitly configured infrastructure. Use only de-identified images you have permission to send to the selected provider.
-
-### Prepare the local backend
-
-Run `./setup.sh` from the repository root with Python 3.11+ available. It creates `.venv`, installs backend and frontend packages and creates `backend/.env` when absent. It uses uv if installed, otherwise venv and pip. It does not start or deploy a model.
-
-To use an existing private endpoint, configure `MODAL_ENDPOINT_URL` with its HTTPS base URL and `MODAL_ENDPOINT_TOKEN` with its bearer token in `backend/.env`. Keep credentials out of browser variables, static files and version control. The endpoint must support the authenticated API in `modal/modal_app.py`.
-
-### Host the optional model
-
-The reference implementation needs authorized access to [google/medgemma-1.5-4b-it](https://huggingface.co/google/medgemma-1.5-4b-it) and a Modal account. GPU use can incur charges. In Modal’s secret store configure `huggingface-secret` with `HF_TOKEN` for the model worker and `medgamma-api` with a strong random `MODAL_ENDPOINT_TOKEN` for the API. Use the same API token on the local backend. After configuring Modal and reviewing the data handling requirements, deployment is a separate step.
-
-```sh
-source .venv/bin/activate
-pip install -r modal/requirements.txt  # or uv pip install -r modal/requirements.txt
-modal setup
-modal deploy modal/modal_app.py
-```
-
-Use the deployed API base URL in the local environment file. An authenticated health response verifies API access only. It does not verify the weights or output.
-
-### Start private mode
-
-Start each process from the repository root in its own terminal.
-
-```sh
-(cd backend && ../.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8001)
-(cd frontend && npm run private)
-```
-
-Open [the loopback viewer](http://127.0.0.1:5173/). Review the selected frames, expand **Optional MedGemma analysis**, and authorize the request before choosing **Send for analysis**. Each request requires consent. With no configured service the app stops after the status check.
-
-Private analysis is disabled while a public library study is open. When enabled, it sends one PNG preview of the selected frame from each open image through FastAPI to the configured model service. Filenames, report text, display filters and other slices stay in the browser. Pixels can still contain identifiers. The browser requests deletion of temporary previews after analysis. Interrupted requests can leave files in `backend/uploads/`. Review and clear that directory as needed. Keep this backend on loopback since it has no local user authentication. Model output is unverified.
-
-## Verification
-
-After `./setup.sh` and `npm run build` in `frontend/`, run the commands below from the repository root. Use `uv pip install` instead of `pip install` in an environment created by uv without pip.
-
-```sh
-source .venv/bin/activate
-pip install playwright -r modal/requirements.txt
-python -m playwright install chromium
-python scripts/test_reader.py
-(cd backend && python -m unittest -v test_smoke)
-python scripts/test_modal_access.py -v
-```
-
-The browser tests check file decoding, linked controls, report comparison, clearing data and absence of network requests while reading local files. With the library built, the checks also exercise all eight public volumes, linked MRI slices and same-origin GET requests on desktop and mobile. The backend checks use local test doubles. They do not download model weights, start a GPU or send patient data.
+The public library is generated separately to keep the repository small. To include it, run `./setup.sh` and `.venv/bin/python scripts/build_studies.py` from the repository root, then restart Vite or rebuild. See the [developer guide](docs/DEVELOPMENT.md) for prerequisites, static hosting, [browser and backend tests](docs/DEVELOPMENT.md#verification) and the [optional private integration](docs/DEVELOPMENT.md#optional-private-medgemma-integration).

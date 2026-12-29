@@ -27,6 +27,7 @@ const Study = React.forwardRef(function Study({ pane, position, changed, control
   const [progress, setProgress] = useState(null);
   const [drag, setDrag] = useState(false);
   const input = useRef(null);
+  const heading = useRef(null);
   const canvas = useRef(null);
   const pan = useRef(null);
   const token = useRef(0);
@@ -40,7 +41,16 @@ const Study = React.forwardRef(function Study({ pane, position, changed, control
     if (study && canvas.current) drawFrame(canvas.current, study, frame);
   }, [study, frame]);
 
-  React.useImperativeHandle(ref, () => ({ open: entry => load([entry], true), setFrame, frame }));
+  React.useImperativeHandle(ref, () => ({
+    open(entry, reveal = true) {
+      load([entry], true);
+      if (reveal && window.matchMedia('(max-width: 768px)').matches) {
+        heading.current?.scrollIntoView({ block: 'start' });
+      }
+    },
+    setFrame,
+    frame,
+  }));
 
   async function load(files, fromLibrary = false) {
     if (!files.length || disabled || busy) return;
@@ -75,6 +85,27 @@ const Study = React.forwardRef(function Study({ pane, position, changed, control
       y: limit(y, (100 - next) / 2, (next - 100) / 2) });
   }
 
+  function moveWithKeys(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const max = (zoom - 100) / 2;
+    const step = event.shiftKey ? 15 : 5;
+    switch (event.key) {
+      case '+': case '=': changeZoom(zoom + 25); break;
+      case '-': changeZoom(zoom - 25); break;
+      case '0': changeZoom(100); break;
+      case 'ArrowLeft': case 'ArrowRight':
+        if (!max) return;
+        adjust({ x: limit(x + (event.key === 'ArrowLeft' ? -step : step), -max, max) });
+        break;
+      case 'ArrowUp': case 'ArrowDown':
+        if (!max) return;
+        adjust({ y: limit(y + (event.key === 'ArrowUp' ? -step : step), -max, max) });
+        break;
+      default: return;
+    }
+    event.preventDefault();
+  }
+
   function panTo(event) {
     const start = pan.current;
     if (!start || start.id !== event.pointerId) return;
@@ -85,9 +116,9 @@ const Study = React.forwardRef(function Study({ pane, position, changed, control
   }
 
   return <article className="study" aria-label={title + ' study'}>
-    <div className="pane-header">
-      <h2><span className="tag">{position ? 'B' : 'A'}</span>{study?.entry
-        ? study.entry.modality + ' · ' + study.entry.name : title + ' study'}</h2>
+    <div className="pane-header" ref={heading}>
+      <h2><span className="tag">{position ? 'B' : 'A'}</span><span>{study?.entry
+        ? study.entry.modality + ' · ' + study.entry.name : title + ' study'}</span></h2>
       {study && <div className="actions">
         <button disabled={disabled || busy} onClick={() => input.current.click()}>File…</button>
         <button aria-label={'Clear ' + title.toLowerCase() + ' study'} disabled={disabled || busy}
@@ -104,9 +135,11 @@ const Study = React.forwardRef(function Study({ pane, position, changed, control
       onDragOver={e => { e.preventDefault(); setDrag(true); }}
       onDragLeave={() => setDrag(false)}>
       {study ? <>
-        <div className={'pan' + (zoom > 100 ? ' zoomed' : '')}
+        <div className={'pan' + (zoom > 100 ? ' zoomed' : '')} tabIndex={0} role="group"
+          aria-label={title + ' image controls. Plus and minus zoom, arrow keys pan, zero fits.'}
+          onKeyDown={moveWithKeys}
           onPointerDown={e => {
-            if (zoom === 100) return;
+            if (!e.isPrimary || zoom === 100) return;
             pan.current = { id: e.pointerId, cx: e.clientX, cy: e.clientY, x, y };
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
@@ -137,6 +170,7 @@ const Study = React.forwardRef(function Study({ pane, position, changed, control
       : <p className="notice" role="status">Opening study…</p>)}
     {error && <p role="alert" className="notice error">{error}{study && ' Your previous image is still open.'}</p>}
     {study && <div className="settings">
+      <h2 className="settings-title"><span className="tag">{position ? 'B' : 'A'}</span>Display controls</h2>
       {study.frames > 1 && <Range label={study.kind === 'NIfTI' ? 'Slice' : 'Frame'}
         value={frame + 1} min={1} max={study.frames} suffix={'/' + study.frames}
         change={n => { if (!disabled) { setFrame(n - 1); syncFrame(n - 1); changed(pane, true); } }} />}
@@ -225,6 +259,7 @@ function Reports() {
 
 function Images() {
   const [linked, setLinked] = useState(false);
+  const [sideBySide, setSideBySide] = useState(true);
   const [loaded, setLoaded] = useState([false, false]);
   const [control, setControl] = useState([INITIAL, INITIAL]);
   const [swapped, setSwapped] = useState(false);
@@ -257,7 +292,8 @@ function Images() {
   }
   return <>
     {catalog.length > 0 && <Library loaded={order.map(pane => loaded[pane])}
-      disabled={sending || pending.some(Boolean)} open={(position, entry) => viewers.current[order[position]]?.open(entry)} />}
+      disabled={sending || pending.some(Boolean)}
+      open={(position, entry, reveal) => viewers.current[order[position]]?.open(entry, reveal)} />}
     {hasPublic && <p className="public-warning" role="status">{isPair
       ? 'Two views of the same prostate MRI exam. Move a slice control to explore the T2 image and ADC map together.'
       : (sources[0] && sources[0] === sources[1]) ? 'Both panels show the same public scan.'
@@ -280,7 +316,11 @@ function Images() {
           onClick={() => { setSwapped(!swapped); setRevision(n => n + 1); }}>⇄ Swap studies</button>
       </div>
     </div>
-    <div className="pair">
+    {both && <div className="layout-switch" role="group" aria-label="Image layout">
+      <button aria-pressed={sideBySide} onClick={() => setSideBySide(true)}>Side by side</button>
+      <button aria-pressed={!sideBySide} onClick={() => setSideBySide(false)}>Stacked</button>
+    </div>}
+    <div className={'pair' + (both && sideBySide ? ' split' : '')}>
       {order.map((pane, position) => <Study key={pane} pane={pane} position={position}
         ref={node => { viewers.current[pane] = node; }} loading={loading}
         syncFrame={frame => { if (linked && isPair) viewers.current[1 - pane]?.setFrame(frame); }}
@@ -315,7 +355,7 @@ export default function Reader() {
         <Icon name="x" size={14} /> Clear all
       </button>
     </div></header>
-    <main className="wrap" onInput={() => setMessage('')}>
+    <main className="wrap" onInput={() => setMessage('')} onClick={() => setMessage('')}>
       <h1>Compare your studies</h1>
       <p className="intro">When my dad was ill, I wanted to see his scans side by side and find the words that changed
         between reports. I built this so I could do both in one place.{' '}
@@ -333,7 +373,7 @@ export default function Reader() {
       <footer><p>For personal review only. This tool cannot diagnose or guide treatment.</p>
         <div className="actions">
           <span>{import.meta.env.MODE === 'private' ? 'MedGemma requires consent' : 'MedGemma inference off'}</span>
-          <a href="https://github.com/manan0308/medgemma-radiology" rel="noreferrer" target="_blank">Source &amp; setup ↗</a>
+          <a data-standalone-nav="" href="https://github.com/manan0308/medgemma-radiology" rel="noreferrer" target="_blank">Source &amp; setup ↗</a>
         </div>
       </footer>
     </main>

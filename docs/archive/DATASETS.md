@@ -1,3 +1,5 @@
+> Archived planning notes for the early prototype. For the current features and supported public scans, see the [reader guide](../../README.md) and [study credits](../../STUDIES.txt).
+
 # Dataset Shortlist
 
 This project can be showcased with a mix of lightweight open datasets and larger research-grade Hugging Face datasets.

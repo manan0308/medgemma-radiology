@@ -67,7 +67,7 @@ export function Library({ open, disabled, loaded }) {
         {!loaded.some(Boolean) && <button className="outlined" disabled={disabled}
           onClick={() => open(0, byKey('ct-spleen'))}>Open CT</button>}
         {!loaded.some(Boolean) && <button className="main-action" disabled={disabled}
-          onClick={() => { open(0, t2); open(1, adc); }}>Open paired MRI</button>}
+          onClick={() => { open(0, t2); open(1, adc, false); }}>Open paired MRI</button>}
       </div>
     </div>
     <dialog onClose={() => setBrowsing(false)} ref={dialog} aria-labelledby="library-title" className="library-dialog">

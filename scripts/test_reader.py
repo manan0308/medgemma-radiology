@@ -1,4 +1,4 @@
-"""Browser checks for the production build. Only generated pixels and text enter the page."""
+"""Check the built viewer with synthetic local files and optional public research scans."""
 import functools
 import json
 import os
@@ -35,9 +35,17 @@ Image.new("RGB", (33, 10), "orange").save(out/'test.jpg')
     subprocess.run([ROOT / '.venv/bin/python', '-c', script, target], cwd=ROOT / 'backend', check=True)
 
 
-def verify(browser, url, directory, width):
+def check_layout(page):
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    small = page.evaluate("""[...document.querySelectorAll('button, .link-views, input[type=range], a')]
+        .map(el => [el.textContent, el.offsetWidth, el.offsetHeight])
+        .filter(([label, w, h]) => w && h && (w < 44 || h < 44))""")
+    assert not small, small
+
+
+def verify(browser, url, directory, width, height):
     errors = []
-    page = browser.new_page(viewport={'width': width, 'height': 850})
+    page = browser.new_page(viewport={'width': width, 'height': height}, has_touch=width <= 768, is_mobile=width <= 768)
     page.set_default_timeout(5000)
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
@@ -52,7 +60,7 @@ def verify(browser, url, directory, width):
         downloads.append(request.url)
     page.on('request', check_request)
     assert page.locator('canvas').count() == 0
-    assert page.evaluate('document.body.scrollWidth <= window.innerWidth')
+    check_layout(page)
     if base := os.environ.get('SCREENSHOT_DIR'):
         page.screenshot(path=str(Path(base) / f'medgemma-reader-{width}.png'), full_page=True)
     first = page.get_by_label('Earlier image', exact=True)
@@ -61,9 +69,23 @@ def verify(browser, url, directory, width):
     page.get_by_text('PNG · 16 × 16 px').wait_for()
     second.set_input_files(directory / 'test.jpg')
     page.get_by_text('JPEG · 33 × 10 px').wait_for()
-    assert page.evaluate('document.body.scrollWidth <= window.innerWidth')
+    check_layout(page)
     assert page.locator('canvas').count() == 2
+    if width <= 690:
+        left, right = [el.bounding_box() for el in page.locator('.pan').all()]
+        assert left['y'] == right['y'] and left['x'] < right['x']
+        page.get_by_role('button', name='Stacked').tap()
+        left, right = [el.bounding_box() for el in page.locator('.pan').all()]
+        assert left['x'] == right['x'] and left['y'] < right['y']
+        check_layout(page)
+        page.get_by_role('button', name='Side by side').tap()
     page.get_by_label('Link views').check()
+    preview = page.locator('.pan').first
+    preview.press('+')
+    preview.press('ArrowLeft')
+    assert page.locator('canvas').last.evaluate('(el) => el.style.transform.includes("-5%")')
+    preview.press('0')
+    assert page.get_by_text('100%', exact=True).count() >= 2
     page.get_by_label('Zoom in', exact=True).first.click()
     assert page.get_by_text('125%', exact=True).count() == 2
     page.get_by_label('Brightness', exact=True).first.fill('140')
@@ -95,7 +117,10 @@ def verify(browser, url, directory, width):
     page.get_by_role('button', name='Swap reports').click()
     page.get_by_role('button', name='Compare wording').click()
     assert page.locator('.diff ins').inner_text() == '20'
-    assert page.evaluate('document.body.scrollWidth <= window.innerWidth')
+    check_layout(page)
+    page.get_by_label('Earlier report', exact=True).fill('x' * 1000)
+    page.get_by_role('button', name='Compare wording').click()
+    check_layout(page)
     page.get_by_role('button', name='Clear all').click()
     assert page.locator('canvas').count() == 0
     assert all(field.input_value() == '' for field in page.locator('textarea').all())
@@ -113,6 +138,10 @@ def verify(browser, url, directory, width):
         page.get_by_role('button', name='Clear all').click()
         page.get_by_role('button', name='Open paired MRI').click()
         page.get_by_text('Two views of the same', exact=False).wait_for()
+        check_layout(page)
+        if width <= 768:
+            preview = page.locator('.pan').first.bounding_box()
+            assert 0 <= preview['y'] < height, preview
         assert page.get_by_label('Slice', exact=True).count() == 2
         page.get_by_label('Slice', exact=True).first.fill('5')
         assert page.get_by_label('Slice', exact=True).last.input_value() == '5'
@@ -125,6 +154,8 @@ def verify(browser, url, directory, width):
             slot = 'AB'[position]
             page.get_by_role('button', name='Browse scans').click()
             page.locator('dialog[open]').wait_for()
+            check_layout(page)
+            assert page.locator('dialog').evaluate('(el) => el.scrollWidth <= el.clientWidth')
             if index == 0 and base:
                 page.screenshot(path=str(Path(base) / f'medgemma-gallery-{width}.png'))
             name = item['modality'] + ' ' + item['name'] + ' in panel ' + slot
@@ -141,7 +172,7 @@ def verify(browser, url, directory, width):
             assert slider.input_value() == goal
             page.wait_for_function('([i, original]) => document.getElementById("frame-" + i).toDataURL() !== original',
                                    arg=[position, original])
-            assert page.evaluate('document.body.scrollWidth <= window.innerWidth')
+            check_layout(page)
         page.get_by_role('button', name='Clear all').click()
         assert page.locator('canvas').count() == 0
     assert not errors, errors
@@ -161,8 +192,8 @@ def main():
             url = f'http://127.0.0.1:{server.server_port}/{route}'
             with sync_playwright() as driver:
                 browser = driver.chromium.launch()
-                for width in [1312, 736, 375, 320]:
-                    verify(browser, url, target, width)
+                for width, height in [(1312, 850), (768, 1024), (667, 375), (390, 844), (320, 568)]:
+                    verify(browser, url, target, width, height)
                 browser.close()
             server.shutdown()
 

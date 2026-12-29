@@ -1,3 +1,5 @@
+> Archived planning notes for the early prototype. For the current features and supported public scans, see the [reader guide](../../README.md) and [study credits](../../STUDIES.txt).
+
 # MedScan AI - 10x Enhancement Features
 
 ## Critical Analysis of Current Limitations
