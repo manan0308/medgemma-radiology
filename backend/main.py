@@ -1,6 +1,5 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 import os
 
@@ -40,10 +39,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount uploads directory for serving images
+# Previews are served by the ID-based image route.
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "./uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 # Include routers
 app.include_router(upload.router, prefix="/api", tags=["upload"])

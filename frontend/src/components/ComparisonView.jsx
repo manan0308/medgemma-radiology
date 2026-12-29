@@ -4,19 +4,6 @@ import { useStore } from '../store/useStore';
 import { compareUploadedFiles } from '../utils/api';
 import { modalityAbbr, renderReport } from '../lib/format';
 
-const SAMPLE_COMPARISON = `### Interval changes
-The right lower lobe consolidation seen on the prior exam has *decreased* in extent and opacity, consistent with **improving pneumonia**.
-
-### Stable findings
-- Cardiomediastinal silhouette unchanged
-- No new pleural effusion or pneumothorax
-- Osseous structures stable
-
-### Impression
-1. **Interval improvement** of right lower lobe pneumonia.
-2. No new acute cardiopulmonary process.
-3. Continue current therapy. Follow-up CXR in 4–6 weeks if clinically indicated.`;
-
 function Pane({ role, file, active, onActivate }) {
   return (
     <button
@@ -69,7 +56,8 @@ function Pane({ role, file, active, onActivate }) {
 }
 
 function getPairDemoMeta(current, prior) {
-  if (!current?.demoPair || !prior?.demoPair) return null;
+  if (current?.demoRole !== 'current' || prior?.demoRole !== 'prior') return null;
+  if (!current.demoPair || !prior.demoPair) return null;
   return current.demoPair.key === prior.demoPair.key ? current.demoPair : null;
 }
 
@@ -143,20 +131,20 @@ export default function ComparisonView() {
         if (r.error) setError(r.error);
         else setComparisonResult(r);
       } else if (!current.serverBacked && !p.serverBacked) {
-        await new Promise((r) => setTimeout(r, 1600));
-        setComparisonResult({ comparison: demoPair?.comparison || SAMPLE_COMPARISON });
+        if (demoPair) setComparisonResult({ comparison: demoPair.comparison });
+        else setError('Only the original MRI walkthrough pair has a prewritten comparison. Reload it from the sidebar.');
       } else {
         setError('Please compare two uploaded studies or two demo studies, not a mix of both.');
       }
     } catch (e) {
-      setError(e.message || 'Comparison failed.');
+      setError(e.response?.data?.detail || e.message || 'Comparison failed.');
     } finally {
       setComparing(false);
     }
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col p-4 gap-4">
+    <div className="flex-1 min-h-0 flex flex-col p-4 gap-4 overflow-y-auto">
       {/* header */}
       <div className="surface px-4 py-3 flex items-center gap-4">
         <div>
@@ -189,7 +177,7 @@ export default function ComparisonView() {
           onClick={run}
         >
           {comparing ? <span className="spin" /> : <Icon name="compare" size={12} />}
-          {comparing ? 'Comparing' : 'Run comparison'}
+          {demoPair ? 'Show sample comparison' : comparing ? 'Comparing' : 'Run comparison'}
         </button>
       </div>
 
@@ -252,7 +240,7 @@ export default function ComparisonView() {
       )}
 
       {/* panes */}
-      <div className="flex-1 flex gap-4 min-h-0">
+      <div className="flex-1 flex gap-4 min-h-[280px]">
         <Pane
           role="prior"
           file={p}
@@ -269,9 +257,9 @@ export default function ComparisonView() {
 
       {/* result */}
       {comparisonResult && (
-        <div className="surface p-5 max-h-[34%] overflow-y-auto">
+        <div className="surface p-5 shrink-0">
           <div className="flex items-center gap-2 mb-3">
-            <div className="eyebrow">Interval analysis</div>
+            <div className="eyebrow">{demoPair ? 'Prewritten sample comparison' : 'Interval analysis'}</div>
             <span className="grow-1 divider-dotted" />
           </div>
           <div

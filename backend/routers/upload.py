@@ -5,6 +5,8 @@ import os
 import uuid
 from datetime import datetime
 import aiofiles
+import io
+from PIL import Image
 
 from models.schemas import UploadResponse, FileInfo
 from services.dicom_handler import is_dicom_file, process_dicom
@@ -39,10 +41,6 @@ def validate_file(filename: str, size: int) -> None:
         )
 
 
-def build_preview_url(request: Request, filename: str) -> str:
-    return str(request.url_for("uploads", path=filename))
-
-
 @router.post("/upload", response_model=UploadResponse)
 async def upload_files(request: Request, files: List[UploadFile] = File(...)):
     """
@@ -58,92 +56,47 @@ async def upload_files(request: Request, files: List[UploadFile] = File(...)):
 
     for file in files:
         try:
-            # Read file content
-            content = await file.read()
+            content = await file.read(MAX_FILE_SIZE + 1)
             file_size = len(content)
-
-            # Validate
             validate_file(file.filename, file_size)
 
-            # Generate unique ID
             file_id = str(uuid.uuid4())
             ext = get_file_extension(file.filename)
-
-            # Process DICOM files to extract PNG preview
+            content_type = file.content_type or "application/octet-stream"
             if ext == ".dcm" or is_dicom_file(content):
-                try:
-                    png_bytes, _, metadata = process_dicom(content)
-                    # Save as PNG for preview
-                    preview_filename = f"{file_id}.png"
-                    preview_path = os.path.join(UPLOAD_DIR, preview_filename)
-                    async with aiofiles.open(preview_path, "wb") as f:
-                        await f.write(png_bytes)
-
-                    # Also save original DICOM
-                    original_filename = f"{file_id}.dcm"
-                    original_path = os.path.join(UPLOAD_DIR, original_filename)
-                    async with aiofiles.open(original_path, "wb") as f:
-                        await f.write(content)
-
-                    file_info = FileInfo(
-                        id=file_id,
-                        filename=file.filename,
-                        content_type="application/dicom",
-                        size=file_size,
-                        upload_time=datetime.now(),
-                        preview_url=build_preview_url(request, preview_filename),
-                        metadata={**metadata, "source_format": "dicom"}
-                    )
-                except Exception as e:
-                    errors.append(f"{file.filename}: Failed to process DICOM - {str(e)}")
-                    continue
+                png_bytes, _, metadata = process_dicom(content)
+                metadata["source_format"] = "dicom"
+                content_type = "application/dicom"
             elif ext in {".nii", ".nii.gz"}:
-                try:
-                    png_bytes, _, metadata = process_nifti(content, file.filename)
-
-                    preview_filename = f"{file_id}.png"
-                    preview_path = os.path.join(UPLOAD_DIR, preview_filename)
-                    async with aiofiles.open(preview_path, "wb") as f:
-                        await f.write(png_bytes)
-
-                    original_filename = f"{file_id}{ext}"
-                    original_path = os.path.join(UPLOAD_DIR, original_filename)
-                    async with aiofiles.open(original_path, "wb") as f:
-                        await f.write(content)
-
-                    file_info = FileInfo(
-                        id=file_id,
-                        filename=file.filename,
-                        content_type=file.content_type or "application/gzip",
-                        size=file_size,
-                        upload_time=datetime.now(),
-                        preview_url=build_preview_url(request, preview_filename),
-                        metadata=metadata
-                    )
-                except Exception as e:
-                    errors.append(f"{file.filename}: Failed to process NIfTI - {str(e)}")
-                    continue
+                png_bytes, _, metadata = process_nifti(content, file.filename)
             else:
-                # Regular image file
-                save_filename = f"{file_id}{ext}"
-                save_path = os.path.join(UPLOAD_DIR, save_filename)
-                async with aiofiles.open(save_path, "wb") as f:
-                    await f.write(content)
+                # Validate and re-encode to omit EXIF, text chunks and other metadata.
+                with Image.open(io.BytesIO(content), formats=["PNG", "JPEG"]) as image:
+                    output = io.BytesIO()
+                    preview = image.convert("RGB")
+                    preview.info.clear()
+                    preview.save(output, format="PNG")
+                    png_bytes = output.getvalue()
+                metadata = {"source_format": ext.lstrip(".")}
 
-                file_info = FileInfo(
-                    id=file_id,
-                    filename=file.filename,
-                    content_type=file.content_type or "image/png",
-                    size=file_size,
-                    upload_time=datetime.now(),
-                    preview_url=build_preview_url(request, save_filename),
-                    metadata={"source_format": ext.lstrip(".")}
-                )
+            # Analysis uses only the preview. Do not retain source files or volumes.
+            preview_path = os.path.join(UPLOAD_DIR, f"{file_id}.png")
+            async with aiofiles.open(preview_path, "wb") as handle:
+                await handle.write(png_bytes)
 
+            file_info = FileInfo(
+                id=file_id,
+                filename=file.filename,
+                content_type=content_type,
+                size=file_size,
+                upload_time=datetime.now(),
+                preview_url=str(request.url_for("get_image", file_id=file_id)),
+                metadata=metadata,
+            )
             uploaded_files.append(file_info)
 
-        except HTTPException:
-            raise
+        except HTTPException as e:
+            errors.append(f"{file.filename}: {e.detail}")
         except Exception as e:
             errors.append(f"{file.filename}: {str(e)}")
 
@@ -165,19 +118,18 @@ async def upload_files(request: Request, files: List[UploadFile] = File(...)):
 
 
 @router.get("/images/{file_id}")
-async def get_image(file_id: str):
+async def get_image(file_id: uuid.UUID):
     """Get uploaded image by ID"""
-    # Look for the file with any extension
-    for ext in [".png", ".jpg", ".jpeg", ".dcm", ".nii", ".nii.gz"]:
+    for ext in [".png", ".jpg", ".jpeg"]:
         file_path = os.path.join(UPLOAD_DIR, f"{file_id}{ext}")
         if os.path.exists(file_path):
-            return FileResponse(file_path)
+            return FileResponse(file_path, headers={"Cache-Control": "no-store"})
 
     raise HTTPException(status_code=404, detail="Image not found")
 
 
 @router.delete("/images/{file_id}")
-async def delete_image(file_id: str):
+async def delete_image(file_id: uuid.UUID):
     """Delete uploaded image"""
     deleted = False
     for ext in [".png", ".jpg", ".jpeg", ".dcm", ".nii", ".nii.gz"]:

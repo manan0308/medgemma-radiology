@@ -4,7 +4,7 @@ import { useStore } from '../store/useStore';
 import { uploadScans } from '../utils/api';
 
 export default function Upload({ compact = false }) {
-  const { addFiles, uploading, setUploading, setError, clearError } = useStore();
+  const { addFiles, uploading, setUploading, setError, clearError, selectFile, setComparisonMode, setActivePane, setPatientContext, setModality, files } = useStore();
   const inputRef = useRef(null);
 
   const handle = useCallback(
@@ -17,7 +17,18 @@ export default function Upload({ compact = false }) {
         const uploaded = await uploadScans(arr, {
           onProgress: (progress) => setUploading(true, progress),
         });
-        addFiles(uploaded);
+        const added = addFiles(uploaded);
+        if (added.length) {
+          // Prevent the walkthrough case and its prewritten notes from carrying into an upload.
+          if (files.some((item) => item.resultTemplate) && !files.some((item) => item.serverBacked)) {
+            setPatientContext({});
+            setModality('general');
+          }
+          selectFile(added[0].id);
+          setComparisonMode(false);
+          setActivePane('workspace');
+          if (added.length < arr.length) setError('Some files could not be loaded. Check format and size.');
+        }
       } catch (error) {
         setError(error?.response?.data?.detail || error?.message || 'Upload failed.');
       } finally {
@@ -25,7 +36,7 @@ export default function Upload({ compact = false }) {
         if (inputRef.current) inputRef.current.value = '';
       }
     },
-    [addFiles, clearError, setError, setUploading]
+    [addFiles, clearError, setError, setUploading, files, selectFile, setComparisonMode, setActivePane, setPatientContext, setModality]
   );
 
   if (compact) {

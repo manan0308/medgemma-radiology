@@ -26,7 +26,7 @@ export default function Viewer() {
     chest_xray:
       "This is a chest X-ray taken from the front. The bright areas are bone (ribs, spine), and the dark areas are air inside your lungs.",
     general:
-      'This panel shows the uploaded scan with any optional AI attention overlay drawn on top of it.',
+      'This panel shows the preview. The optional edge map highlights contrast changes.',
   };
 
   if (!file) {
@@ -69,7 +69,7 @@ export default function Viewer() {
   return (
     <div className="flex-1 flex flex-col min-h-0" style={{ margin: 16 }}>
       {/* Viewer chrome */}
-      <div className="surface overflow-hidden flex flex-col min-h-0">
+      <div className="surface overflow-hidden flex flex-col min-h-0 flex-1">
         {/* toolbar */}
         <div className="hairline h-10 px-3 flex items-center gap-2 shrink-0">
           <span className="font-mono text-[10px] text-faint">
@@ -100,59 +100,19 @@ export default function Viewer() {
 
         {/* image */}
         <div className="flex-1 film relative overflow-hidden">
-          {/* corner markers */}
-          <div className="absolute top-2 left-2 font-mono text-[10px] text-white/50">R</div>
-          <div className="absolute top-2 right-2 font-mono text-[10px] text-white/50">L</div>
-          <div className="absolute bottom-2 left-2 font-mono text-[10px] text-white/40">
-            kVp 120 · mAs 80 · 2.5mm
-          </div>
-          <div className="absolute bottom-2 right-2 font-mono text-[10px] text-white/40">
-            MedGemma 1.5 · 4B
-          </div>
-
           <div
             className="absolute inset-0 flex items-center justify-center"
             style={{ transform: `scale(${zoom})`, transition: 'transform .2s ease' }}
           >
             <div className="relative" style={{ width: '70%', aspectRatio: '4/3', maxWidth: '80%' }}>
               {file.preview ? (
-                <img src={file.preview} alt="" className="w-full h-full object-contain rounded-sm" />
+                <img
+                  src={result?.heatmap && showHeatmap ? 'data:image/png;base64,' + result.heatmap : file.preview}
+                  alt={result?.heatmap && showHeatmap ? 'Image edge map' : file.name}
+                  className="w-full h-full object-contain rounded-sm"
+                />
               ) : (
                 <Placeholder file={file} />
-              )}
-
-              {/* heatmap overlay */}
-              {result?.heatmap && showHeatmap && (
-                <div
-                  className="absolute inset-0 pointer-events-none rounded-sm mix-blend-screen"
-                  style={{
-                    background: `radial-gradient(ellipse 40% 30% at 58% 55%,
-                      oklch(0.78 0.2 40 / 0.7),
-                      oklch(0.65 0.22 25 / 0.45) 40%,
-                      transparent 70%),
-                      radial-gradient(ellipse 28% 22% at 38% 48%,
-                      oklch(0.72 0.18 85 / 0.5),
-                      transparent 70%)`,
-                  }}
-                />
-              )}
-
-              {/* ROI box */}
-              {result?.heatmap && showHeatmap && (
-                <div
-                  className="absolute"
-                  style={{
-                    top: '42%',
-                    left: '50%',
-                    width: '22%',
-                    height: '24%',
-                    border: '1px dashed oklch(0.85 0.15 85)',
-                  }}
-                >
-                  <div className="absolute -top-4 left-0 font-mono text-[9px]" style={{ color: 'oklch(0.85 0.15 85)' }}>
-                    ROI · 0.87
-                  </div>
-                </div>
               )}
             </div>
           </div>
@@ -165,7 +125,7 @@ export default function Viewer() {
             >
               <div className="eyebrow mb-1" style={{ color: 'oklch(0.85 0.06 85)' }}>What you're looking at</div>
               <p className="text-xs leading-relaxed">
-                {patientCopy[file.sampleModality] || patientCopy.general}
+                {file.demoPair ? patientCopy.brain_mri : patientCopy.general}
               </p>
             </div>
           )}

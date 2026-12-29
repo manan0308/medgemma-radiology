@@ -3,7 +3,6 @@ import { Icon } from './Icon';
 import { useStore } from '../store/useStore';
 import { analyzeUploadedFile } from '../utils/api';
 import { renderReport, modalityAbbr } from '../lib/format';
-import { SAMPLE_REPORT_SIMPLE, SAMPLE_REPORT_TECHNICAL } from '../data/sample';
 
 function TabBar({ value, onChange, options }) {
   return (
@@ -75,21 +74,13 @@ export default function AnalysisDrawer() {
         });
         if (r.error) setError(r.error);
         else setResult(file.id, r);
-      } else if (!file.file) {
-        await new Promise((r) => setTimeout(r, 1800));
-        setResult(
-          file.id,
-          file.resultTemplate || {
-            technical: SAMPLE_REPORT_TECHNICAL,
-            simple: SAMPLE_REPORT_SIMPLE,
-            heatmap: 'demo',
-          }
-        );
+      } else if (file.resultTemplate) {
+        setResult(file.id, file.resultTemplate);
       } else {
         setError('This file is not connected to the backend upload flow.');
       }
     } catch (e) {
-      setError(e.message || 'Analysis failed.');
+      setError(e.response?.data?.detail || e.message || 'Analysis failed.');
     } finally {
       clearTimeout(coldTimer);
       setColdStart(false);
@@ -109,10 +100,11 @@ export default function AnalysisDrawer() {
         <div className="flex-1 min-w-0">
           <div className="eyebrow mb-1">Analysis</div>
           <div className="font-display text-xl leading-tight">
-            {result ? 'Report ready' : analyzing ? 'Thinking…' : 'Not yet analyzed'}
+            {file.resultTemplate ? 'Sample report' : result ? 'Report ready' : analyzing ? 'Analyzing…' : 'Not yet analyzed'}
           </div>
           <div className="text-[11px] font-mono text-faint mt-1">
-            {modalityAbbr(modality)} prompt · {generateHeatmap ? 'heatmap on' : 'heatmap off'}
+            {file.resultTemplate ? 'Prewritten example · no AI inference' :
+              modalityAbbr(modality) + ' · edge map ' + (generateHeatmap ? 'on' : 'off')}
             {patientContext.age ? ` · ${patientContext.age}${patientContext.sex || ''}` : ''}
           </div>
         </div>
@@ -123,7 +115,7 @@ export default function AnalysisDrawer() {
           disabled={analyzing}
         >
           {analyzing ? <span className="spin" /> : <Icon name="play" size={12} />}
-          {analyzing ? 'Analyzing' : result ? 'Re-run' : 'Analyze'}
+          {file.resultTemplate ? 'Show sample' : analyzing ? 'Analyzing' : result ? 'Re-run' : 'Analyze'}
         </button>
       </div>
 
@@ -216,14 +208,10 @@ export default function AnalysisDrawer() {
 }
 
 function FindingsList({ result }) {
-  const findings = result?.findings || [
-    { severity: 'ok', label: 'Lungs', value: 'Clear · no consolidation' },
-    { severity: 'warn', label: 'Atelectasis', value: 'Mild bibasilar · technique-related' },
-    { severity: 'ok', label: 'Pleural spaces', value: 'No effusion, no pneumothorax' },
-    { severity: 'ok', label: 'Heart', value: 'Normal cardiomediastinal silhouette' },
-    { severity: 'ok', label: 'Bones', value: 'No acute rib fracture' },
-    { severity: 'info', label: 'Soft tissues', value: 'Unremarkable' },
-  ];
+  const findings = result?.findings;
+  if (!findings?.length) {
+    return <p className="text-muted text-sm">No separate findings were supplied. See the report.</p>;
+  }
   const sevColor = {
     ok: 'var(--ok)',
     warn: 'oklch(0.72 0.14 85)',
@@ -242,9 +230,6 @@ function FindingsList({ result }) {
             <div className="text-[11px] font-mono text-faint uppercase tracking-wider">{f.label}</div>
             <div className="text-[13px] mt-0.5">{f.value}</div>
           </div>
-          <button className="btn btn-ghost btn-xs">
-            <Icon name="eye" size={11} />
-          </button>
         </div>
       ))}
     </div>

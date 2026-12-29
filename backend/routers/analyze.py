@@ -1,5 +1,6 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 import os
+from uuid import UUID
 
 from models.schemas import (
     AnalyzeRequest,
@@ -9,14 +10,27 @@ from models.schemas import (
     CompareResponse,
 )
 from services.preprocessing import preprocess_image
-from services.modal_client import compare_images, get_analyzer
+from services.modal_client import analyze_image, compare_images, get_modal_analyze_url
 
-router = APIRouter()
+
+def require_inference():
+    if not get_modal_analyze_url():
+        raise HTTPException(
+            status_code=503,
+            detail="Inference is disabled. Configure MODAL_ENDPOINT_URL to run the model.",
+        )
+
+
+router = APIRouter(dependencies=[Depends(require_inference)])
 
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "./uploads")
 
 
 def find_preview_image_path(file_id: str) -> str | None:
+    try:
+        file_id = str(UUID(file_id))
+    except ValueError:
+        return None
     for ext in [".png", ".jpg", ".jpeg"]:
         path = os.path.join(UPLOAD_DIR, f"{file_id}{ext}")
         if os.path.exists(path):
@@ -49,11 +63,7 @@ async def analyze_single_image(
 
         processed_bytes, _ = preprocess_image(image_bytes, filename)
 
-        # Get analyzer function (real or mock)
-        analyzer = get_analyzer()
-
-        # Call analysis service
-        result = await analyzer(
+        result = await analyze_image(
             processed_bytes,
             mode=mode,
             modality=modality,

@@ -61,7 +61,7 @@ export async function analyzeUploadedFile(fileId, opts = {}) {
   );
 
   if (!data.success) {
-    return { error: data.message || 'Analysis failed.' };
+    return { error: data.results?.[0]?.error || data.message || 'Analysis failed.' };
   }
 
   const [result] = data.results || [];

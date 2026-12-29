@@ -163,8 +163,8 @@ function Sidebar() {
       <div className="surface p-3 space-y-2.5">
         <div className="eyebrow mb-1">Options</div>
         <Row
-          label="Attention heatmap"
-          hint="Highlight regions the model focused on"
+          label="Image edge map"
+          hint="Highlight contrast changes in the preview"
           on={generateHeatmap}
           onChange={setGenerateHeatmap}
         />

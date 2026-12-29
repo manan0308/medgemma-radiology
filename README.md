@@ -1,149 +1,67 @@
 # MedGamma Radiology
 
-MedGamma is a medical-imaging demo app built around a React frontend, a FastAPI upload/conversion layer, and a Modal-hosted MedGemma inference service.
+A prototype for viewing a study, comparing two images and switching between a technical report and a plain-English explanation. Choose the **synthetic demo** for a public website or the **local app** for the upload and inference workflow.
 
-It is designed for showcase use, not clinical use.
+This is an educational project. Do not use it for diagnosis or treatment. Use synthetic or de-identified examples only.
 
-## Current status
+## Public demo
 
-- The GitHub repo is live.
-- The README URL that previously pointed to `https://medgamma.vercel.app` is stale. I re-checked the URL on August 31, 2026, and it currently returns Vercel `DEPLOYMENT_NOT_FOUND`.
-- The app now runs through `frontend -> FastAPI backend -> Modal`. The frontend should point at the backend with `VITE_API_BASE_URL`, not directly at Modal.
+The browser draws a synthetic test object with a target of adjustable diameter. Slide the follow-up measurement above or below 20 mm, hide the measurement markers, or switch between report styles. The two reports use templates and arithmetic. No model runs and no files leave the browser.
 
-## What works in this repo
+With Node.js 20.19 or 22.12+ and npm installed, run these commands from the repository root.
 
-- Uploads for PNG, JPG, DICOM, and NIfTI
-- Backend-side preview generation for dataset formats that browsers cannot open directly
-- Single-study analysis through the backend and Modal
-- Current-vs-prior comparison through the backend and Modal
-- Seeded sample cases for MRI, chest X-ray, and CT
-- A preloaded GliODIL longitudinal MRI walkthrough for demos
-
-## Demo flow
-
-On first launch, the app auto-loads a guided brain MRI progression walkthrough using a baseline and follow-up pair derived from `m1balcerak/GliODIL` case 539.
-
-That walkthrough now:
-
-- opens with the follow-up study selected
-- pre-seeds both single-study reports
-- pre-seeds the interval comparison result
-- gives a simple three-step tour through follow-up, baseline, and progression views
-
-You can also force the guided load with `?demo=1`.
-
-## Architecture
-
-```text
-React frontend (Vite)
-  -> FastAPI backend (/api/upload, /api/analyze, /api/compare, /api/status)
-    -> Modal MedGemma inference service
-```
-
-Why the backend exists:
-
-- browser uploads need preprocessing and preview generation
-- DICOM and NIfTI need conversion before the current UI can display them
-- the frontend needs one stable API origin for uploads, previews, status, analysis, and comparison
-
-## Local run
-
-### 1. Frontend
-
-```bash
+```sh
 cd frontend
-npm install
-cp .env.example .env.local
+npm ci
+npm run build:demo
+python3 -m http.server 4173 --bind 127.0.0.1 --directory dist-demo
 ```
 
-Default frontend env:
+Open [the local demo](http://127.0.0.1:4173/). For a static host or VPS, copy only the **contents of `frontend/dist-demo/`**. Serve the folder at a URL ending in a slash. Relative assets let the demo work under a subdirectory. The demo has a separate Vite entry point in `frontend/demo/` and excludes the upload client, server, dataset and sample images.
 
-```env
-VITE_API_BASE_URL=http://127.0.0.1:8001
+## Local app
+
+The full app uses React, FastAPI and an optional MedGemma service on Modal. It includes a guided walkthrough drawn from the GliODIL dataset, prewritten example reports and additional sample packs. Append `?demo=1` to reload the walkthrough. For data provenance see [DATASETS.md](DATASETS.md).
+
+Use Python 3.11 or newer, Node.js and npm. If available, the script uses uv with Python 3.13 for a fresh environment. Otherwise it uses Python’s venv and pip. The setup script creates a virtual environment, installs dependencies and copies missing environment templates. It leaves existing configuration intact. It does not deploy to Modal.
+
+```sh
+./setup.sh
+# To choose a Python interpreter, use PYTHON=python3.13 ./setup.sh
 ```
 
-### 2. Backend
+Start the two processes from the repository root in separate terminals.
 
-```bash
-pip install -r backend/requirements.txt
-cd backend
-cp .env.example .env
+```sh
+(cd backend && ../.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8001)
 ```
 
-Backend env:
-
-```env
-MODAL_ENDPOINT_URL=https://YOUR_MODAL_URL
-CORS_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
-UPLOAD_DIR=./uploads
-MAX_FILE_SIZE_MB=100
-ALLOWED_EXTENSIONS=.dcm,.png,.jpg,.jpeg,.nii,.nii.gz
+```sh
+(cd frontend && npm run dev)
 ```
 
-Start the backend:
+Open [the workstation](http://127.0.0.1:5173/). The frontend defaults to `http://127.0.0.1:8001` for FastAPI. If needed set `VITE_API_BASE_URL` in `frontend/.env.local` and `CORS_ALLOW_ORIGINS` in `backend/.env`. Never put service credentials in Vite variables.
 
-```bash
-cd backend
-uvicorn main:app --reload --port 8001
+### How data moves
+
+- FastAPI accepts PNG, JPEG, single-frame DICOM and NIfTI inputs. It creates a PNG preview, keeps it under `backend/uploads/` by default and serves it by ID. The NIfTI converter selects **one slice**. The model receives a 2D preview even if the source is a volume.
+- Removing an upload or choosing **Clear session** asks the backend to delete previews. Closing the tab does not delete them. Review the upload directory after a session. Previously saved originals from older versions may still be present.
+- Leaving `MODAL_ENDPOINT_URL` empty enables local previews and the prewritten walkthrough. The inference routes return HTTP 503 in this mode. With an endpoint configured, analyzing a file sends its processed preview and supplied context to that endpoint. The optional edge map visualizes image contrast and does not establish where the model focused.
+- Keep the workstation on loopback. It has no user authentication or access isolation. Removing metadata does not remove identifiers burned into pixels. The application cannot establish that an image is anonymous.
+
+## Local checks
+
+The backend tests create images in memory, use a temporary directory and replace the remote call with a test double. They check PNG, DICOM and NIfTI previews, deletion, invalid input, disabled inference and the request format. They neither fetch weights nor verify model output.
+
+```sh
+(cd backend && ../.venv/bin/python -m unittest -v test_smoke)
+(cd frontend && npm run build && npm run build:demo)
 ```
 
-### 3. Modal
+For the static demo, verify that 26 mm shows a 30% increase from baseline, 14 mm shows a 30% decrease, and 20 mm shows no change. **Reset** restores 26 mm. Both report styles should agree.
 
-Accept the MedGemma license on Hugging Face, then:
+## Optional model integration
 
-```bash
-pip install modal
-modal setup
-modal secret create huggingface-secret HF_TOKEN=hf_xxx
-modal deploy modal/modal_app.py
-```
+The reference in [modal/modal_app.py](modal/modal_app.py) uses [google/medgemma-1.5-4b-it](https://huggingface.co/google/medgemma-1.5-4b-it). Hosting it requires authorized weight access, a Modal account and paid GPU resources. Configure the model token in Modal's secret store under `huggingface-secret` as `HF_TOKEN`. The reference service alone has no client authentication. Restrict access before deploying it.
 
-Copy the deployed Modal URL into `backend/.env` as `MODAL_ENDPOINT_URL`.
-
-### 4. Start the frontend
-
-```bash
-cd frontend
-npm run dev
-```
-
-Open `http://127.0.0.1:5173`.
-
-## Hosted deployment
-
-To make the public demo actually work:
-
-1. Deploy the backend to a public host.
-2. Set `MODAL_ENDPOINT_URL` on that backend.
-3. Set `CORS_ALLOW_ORIGINS` to include the frontend domain.
-4. Set `VITE_API_BASE_URL` on the frontend to the public backend origin.
-
-Example:
-
-```env
-# backend
-CORS_ALLOW_ORIGINS=https://your-demo.vercel.app
-
-# frontend
-VITE_API_BASE_URL=https://your-api.example.com
-```
-
-Without those two env vars lined up, the frontend will look offline even if Modal is healthy.
-
-## Model notes
-
-This repo currently loads `google/medgemma-1.5-4b-it` inside Modal.
-
-That is a reasonable demo choice because it is lighter and already supports:
-
-- CT and MRI volume-style tasks
-- longitudinal imaging workflows
-- chest X-ray reporting
-
-If you want a stronger but heavier upgrade path, the next obvious candidate is `google/medgemma-27b-it`.
-
-If you want classification, retrieval, or similarity search without text generation, Google recommends MedSigLIP instead of MedGemma.
-
-## Important limitation
-
-MedGamma is for educational demos and workflow prototyping only. It is not a medical device and should not be used for diagnosis or treatment decisions.
+Point `MODAL_ENDPOINT_URL` in `backend/.env` to your protected inference service's base URL and restart FastAPI. The service exposes `POST /analyze` and `POST /compare`. The [local status endpoint](http://127.0.0.1:8001/api/status) checks route reachability only. A working model requires a separate verification with an authorized test input.

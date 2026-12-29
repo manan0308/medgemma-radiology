@@ -79,17 +79,7 @@ def extract_dicom_metadata(dicom: pydicom.Dataset) -> Dict[str, Any]:
     """Extract relevant metadata from DICOM"""
     metadata = {}
 
-    # Patient info (anonymized)
-    metadata["patient_id"] = str(getattr(dicom, "PatientID", "Unknown"))
-    metadata["patient_age"] = str(getattr(dicom, "PatientAge", "Unknown"))
-    metadata["patient_sex"] = str(getattr(dicom, "PatientSex", "Unknown"))
-
-    # Study info
-    metadata["study_date"] = str(getattr(dicom, "StudyDate", "Unknown"))
-    metadata["study_description"] = str(getattr(dicom, "StudyDescription", "Unknown"))
-
-    # Series info
-    metadata["series_description"] = str(getattr(dicom, "SeriesDescription", "Unknown"))
+    # Keep technical fields only. Files must still be de-identified before use.
     metadata["modality"] = str(getattr(dicom, "Modality", "Unknown"))
 
     # Image info
@@ -97,10 +87,6 @@ def extract_dicom_metadata(dicom: pydicom.Dataset) -> Dict[str, Any]:
     metadata["columns"] = int(getattr(dicom, "Columns", 0))
     metadata["pixel_spacing"] = list(getattr(dicom, "PixelSpacing", [0, 0])) if hasattr(dicom, "PixelSpacing") else None
     metadata["slice_thickness"] = float(getattr(dicom, "SliceThickness", 0)) if hasattr(dicom, "SliceThickness") else None
-
-    # Institution
-    metadata["institution"] = str(getattr(dicom, "InstitutionName", "Unknown"))
-    metadata["manufacturer"] = str(getattr(dicom, "Manufacturer", "Unknown"))
 
     return metadata
 

@@ -26,11 +26,11 @@ export default function DisclaimerModal() {
           <ul className="space-y-1.5 text-[12px] text-muted mb-5">
             <li className="flex gap-2">
               <span className="mt-1.5 w-1 h-1 rounded-full shrink-0" style={{ background: 'var(--accent)' }} />
-              Images are sent to a GPU endpoint for inference and not stored long-term.
+              The backend saves previews until you delete them. Analysis sends previews and context to your configured model endpoint.
             </li>
             <li className="flex gap-2">
               <span className="mt-1.5 w-1 h-1 rounded-full shrink-0" style={{ background: 'var(--accent)' }} />
-              Do not upload identifiable patient data.
+              Only use synthetic or de-identified examples. Sample reports are prewritten.
             </li>
             <li className="flex gap-2">
               <span className="mt-1.5 w-1 h-1 rounded-full shrink-0" style={{ background: 'var(--accent)' }} />

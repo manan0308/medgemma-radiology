@@ -84,13 +84,18 @@ export const useStore = create()(
           return {
             files,
             results,
+            comparisonResult: null,
+            history: s.history.filter((entry) => entry.fileId !== id),
             selectedFileId:
               s.selectedFileId === id ? files[0]?.id || null : s.selectedFileId,
             priorFileId: s.priorFileId === id ? null : s.priorFileId,
           };
         }),
-      selectFile: (id) => set({ selectedFileId: id }),
-      setPriorFile: (id) => set({ priorFileId: id }),
+      selectFile: (id) => set((s) => ({
+        selectedFileId: id,
+        comparisonResult: id === s.selectedFileId ? s.comparisonResult : null,
+      })),
+      setPriorFile: (id) => set({ priorFileId: id, comparisonResult: null }),
       setComparisonTarget: (slot) => set({ comparisonTarget: slot }),
 
       // --- Analysis config ---
@@ -148,6 +153,7 @@ export const useStore = create()(
         get().files.forEach((f) => f.file && f.preview && URL.revokeObjectURL(f.preview));
         set({
           files: [],
+          history: [],
           selectedFileId: null,
           priorFileId: null,
           comparisonMode: false,
@@ -164,10 +170,12 @@ export const useStore = create()(
     }),
     {
       name: 'medgamma.v1',
+      version: 1,
+      migrate: (s) => ({ tweaks: s.tweaks, disclaimerAcknowledged: false }),
       partialize: (s) => ({
         tweaks: s.tweaks,
         disclaimerAcknowledged: s.disclaimerAcknowledged,
-        history: s.history.map((h) => ({ ...h, thumbnail: null })),
+        // Never persist upload names or report snippets.
       }),
     }
   )

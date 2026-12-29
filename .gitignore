@@ -7,6 +7,8 @@ __pycache__/
 
 # Build outputs
 dist/
+dist-demo/
+.venv/
 build/
 *.egg-info/
 

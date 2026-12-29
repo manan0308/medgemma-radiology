@@ -61,8 +61,8 @@ def resize_with_padding(image: Image.Image, target_size: Tuple[int, int]) -> Ima
     scale = min(target_w / original_w, target_h / original_h)
 
     # Calculate new size
-    new_w = int(original_w * scale)
-    new_h = int(original_h * scale)
+    new_w = max(1, int(original_w * scale))
+    new_h = max(1, int(original_h * scale))
 
     # Resize image
     resized = image.resize((new_w, new_h), Image.Resampling.LANCZOS)
