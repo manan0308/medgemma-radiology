@@ -1,6 +1,7 @@
 import base64
 import os
 from typing import Dict, Optional
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -8,10 +9,21 @@ import httpx
 MODAL_TIMEOUT = 300.0
 
 
+def private_headers():
+    token = os.environ.get("MODAL_ENDPOINT_TOKEN", "").strip()
+    return {"Authorization": "Bearer " + token} if token else {}
+
+
 def get_modal_route_url(route: str) -> Optional[str]:
     """Normalize Modal config to the concrete route."""
     modal_endpoint_url = os.getenv("MODAL_ENDPOINT_URL", "").strip()
-    if not modal_endpoint_url:
+    if not modal_endpoint_url or not private_headers():
+        return None
+    try:
+        parsed = urlsplit(modal_endpoint_url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            return None
+    except ValueError:
         return None
     route = route if route.startswith("/") else f"/{route}"
     modal_endpoint_url = modal_endpoint_url.rstrip("/")
@@ -29,11 +41,11 @@ def get_modal_compare_url() -> Optional[str]:
 
 
 async def _post_modal_json(route_url: str, payload: dict) -> Dict[str, Optional[str]]:
-    async with httpx.AsyncClient(timeout=MODAL_TIMEOUT, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=MODAL_TIMEOUT, follow_redirects=False) as client:
         response = await client.post(
             route_url,
             json=payload,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", **private_headers()},
         )
         response.raise_for_status()
 
@@ -74,7 +86,7 @@ async def analyze_image(
     """
     modal_url = get_modal_analyze_url()
     if not modal_url:
-        return {"error": "Inference is disabled. Configure MODAL_ENDPOINT_URL to analyze images."}
+        return {"error": "Inference is disabled. Configure the private inference service first."}
 
     # Encode image as base64
     image_base64 = base64.b64encode(image_bytes).decode("utf-8")
@@ -113,7 +125,7 @@ async def compare_images(
     modal_url = get_modal_compare_url()
     if not modal_url:
         return {
-            "error": "Comparison service is not configured. Set MODAL_ENDPOINT_URL to enable live interval analysis."
+            "error": "Comparison service is not configured. Configure the private inference service first."
         }
 
     payload = {
@@ -140,14 +152,13 @@ async def compare_images(
 
 
 async def check_modal_health() -> bool:
-    """Check if Modal endpoint is accessible"""
-    modal_url = get_modal_analyze_url()
-    if not modal_url:
+    """Verify private API access without starting the GPU worker."""
+    url = get_modal_route_url("/health")
+    if not url:
         return False
     try:
-        async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as client:
-            # Just check if the endpoint exists (OPTIONS request)
-            response = await client.options(modal_url)
-            return response.is_success or response.status_code == 405
-    except Exception:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            response = await client.get(url, headers=private_headers())
+            return response.is_success and response.json().get("status") == "ready"
+    except (httpx.HTTPError, ValueError, AttributeError):
         return False

@@ -48,7 +48,7 @@ def synthetic_inputs():
 class SmokeTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.directory = self.enterContext(tempfile.TemporaryDirectory())
-        self.enterContext(patch.dict(os.environ, MODAL_ENDPOINT_URL="", UPLOAD_DIR=self.directory))
+        self.enterContext(patch.dict(os.environ, MODAL_ENDPOINT_URL="", MODAL_ENDPOINT_TOKEN="", UPLOAD_DIR=self.directory))
         # Import after setting the isolated environment, before any local .env values can apply.
         from main import app
         self.enterContext(patch("routers.upload.UPLOAD_DIR", self.directory))
@@ -97,11 +97,25 @@ class SmokeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(list(Path(self.directory).iterdir()))
 
+    async def test_service_requires_private_access(self):
+        from services.modal_client import check_modal_health, get_modal_analyze_url
+        with patch.dict(os.environ, MODAL_ENDPOINT_URL="https://example.invalid"):
+            self.assertIsNone(get_modal_analyze_url())
+        with patch.dict(os.environ, MODAL_ENDPOINT_URL="http://example.invalid", MODAL_ENDPOINT_TOKEN="test-only"):
+            self.assertIsNone(get_modal_analyze_url())
+        with patch.dict(os.environ, MODAL_ENDPOINT_URL="https://example.invalid", MODAL_ENDPOINT_TOKEN="test-only"), \
+             patch("httpx.AsyncClient.get", new_callable=AsyncMock) as request:
+            request.return_value = httpx.Response(200, json={"status": "ready"})
+            self.assertTrue(await check_modal_health())
+            request.assert_awaited_once_with(
+                "https://example.invalid/health", headers={"Authorization": "Bearer test-only"}
+            )
+
     async def test_modal_request_contract(self):
         response = await self.client.post("/api/upload", files=synthetic_inputs()[:2])
         ids = [f["id"] for f in response.json()["files"]]
         # Replace the HTTP boundary. These strings are transport markers, never diagnoses.
-        with patch.dict(os.environ, MODAL_ENDPOINT_URL="https://example.invalid/analyze/"), \
+        with patch.dict(os.environ, MODAL_ENDPOINT_URL="https://example.invalid/analyze/", MODAL_ENDPOINT_TOKEN="test-only"), \
              patch("services.modal_client._post_modal_json", new_callable=AsyncMock) as post:
             post.return_value = {"technical": "test-A", "simple": "test-B"}
             result = await self.client.post("/api/analyze", json={"file_ids": [ids[0]]})

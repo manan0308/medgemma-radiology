@@ -1,67 +1,90 @@
 # MedGamma Radiology
 
-A prototype for viewing a study, comparing two images and switching between a technical report and a plain-English explanation. Choose the **synthetic demo** for a public website or the **local app** for the upload and inference workflow.
+Open two CT or MRI images for personal review and compare the wording in two reports. The standard reader runs in your browser. You supply the images and text. The site has no image upload API, accounts, tracking scripts or AI inference.
 
-This is an educational project. Do not use it for diagnosis or treatment. Use synthetic or de-identified examples only.
+This is a viewing aid for personal use. It cannot diagnose a condition or guide treatment. Ask a qualified clinician to interpret your studies.
 
-## Public demo
+## Using the reader
 
-The browser draws a synthetic test object with a target of adjustable diameter. Slide the follow-up measurement above or below 20 mm, hide the measurement markers, or switch between report styles. The two reports use templates and arithmetic. No model runs and no files leave the browser.
+1. In **Images**, choose one earlier and one later file. Zoom in, drag to pan, adjust brightness or contrast, or invert a view. **Link views** applies the earlier image’s display settings to both panels. The frame controls remain independent.
+2. In **Reports**, paste the earlier and later text or open UTF-8 text files. **Compare wording** marks removed and added words. The comparison operates on text only. A wording change alone cannot establish a medical change.
+3. **Swap studies** and **Swap reports** reverse their respective panels. **Clear all** closes both images and clears both reports. Switching between tabs preserves work while the page is open.
 
-With Node.js 20.19 or 22.12+ and npm installed, run these commands from the repository root.
+The static build keeps data in memory. No file contents or report text go into browser storage. Use a trusted browser and device. Be mindful of extensions, screenshots, shared computers and identifiers embedded in images.
+
+### Supported input
+
+| Input | Limits and display behavior |
+| --- | --- |
+| PNG or JPEG | A single image per panel, up to 32 MiB per file |
+| DICOM | Part 10, little-endian, uncompressed, 8-bit or 16-bit monochrome. The reader supports multiple frames in one file. It uses pixel rescaling and the first window setting when available. |
+| NIfTI | Scalar 2D or 3D `.nii` or `.nii.gz`, up to 64 MiB expanded. Select a slice along the third stored dimension. |
+| Text | Plain UTF-8, up to 24,000 characters per report. Open a `.txt` file up to 96 KiB or paste text copied from a PDF. |
+
+All image files have a 32 MiB limit. Each frame is limited to 12 megapixels and 8,192 pixels per edge, with at most 4,096 frames. Grayscale data without a supported window uses the selected frame's intensity range. The reader displays pixel order without anatomical reorientation, image registration, physical scale correction or alignment. It does not combine a folder of DICOM slices into a volume.
+
+## Run locally or host the reader
+
+Use Node.js 20.19 or 22.12+ and npm. From the repository root run
 
 ```sh
 cd frontend
 npm ci
-npm run build:demo
-python3 -m http.server 4173 --bind 127.0.0.1 --directory dist-demo
+npm run build
+npm run preview
 ```
 
-Open [the local demo](http://127.0.0.1:4173/). For a static host or VPS, copy only the **contents of `frontend/dist-demo/`**. Serve the folder at a URL ending in a slash. Relative assets let the demo work under a subdirectory. The demo has a separate Vite entry point in `frontend/demo/` and excludes the upload client, server, dataset and sample images.
+Open [the local reader](http://127.0.0.1:4173/). For a VPS, publish **only the contents of `frontend/dist/`** to a static HTTPS directory ending with a slash, such as `/ai-tinkering/radiology/`. Vite emits relative asset URLs. The public build excludes private inference code and the previous dataset assets. Its content security policy disallows outgoing network connections from the app. Keep analytics, proxy script injection and external assets off this route.
 
-## Local app
+To work on the reader use `npm run dev`. The entry point is `frontend/src/reader/Reader.jsx`.
 
-The full app uses React, FastAPI and an optional MedGemma service on Modal. It includes a guided walkthrough drawn from the GliODIL dataset, prewritten example reports and additional sample packs. Append `?demo=1` to reload the walkthrough. For data provenance see [DATASETS.md](DATASETS.md).
+## Optional private MedGemma integration
 
-Use Python 3.11 or newer, Node.js and npm. If available, the script uses uv with Python 3.13 for a fresh environment. Otherwise it uses Python’s venv and pip. The setup script creates a virtual environment, installs dependencies and copies missing environment templates. It leaves existing configuration intact. It does not deploy to Modal.
+MedGamma is the viewer. MedGemma is the optional model. **The public build cannot invoke it.** Private mode is for a trusted developer machine with explicitly configured infrastructure. Use only de-identified images you have permission to send to the selected provider.
+
+### Prepare the local backend
+
+Run `./setup.sh` from the repository root with Python 3.11+ available. It creates `.venv`, installs backend and frontend packages and creates `backend/.env` when absent. It uses uv if installed, otherwise venv and pip. It does not start or deploy a model.
+
+To use an existing private endpoint, configure `MODAL_ENDPOINT_URL` with its HTTPS base URL and `MODAL_ENDPOINT_TOKEN` with its bearer token in `backend/.env`. Keep credentials out of browser variables, static files and version control. The endpoint must support the authenticated API in `modal/modal_app.py`.
+
+### Host the optional model
+
+The reference implementation needs authorized access to [google/medgemma-1.5-4b-it](https://huggingface.co/google/medgemma-1.5-4b-it) and a Modal account. GPU use can incur charges. In Modal’s secret store configure `huggingface-secret` with `HF_TOKEN` for the model worker and `medgamma-api` with a strong random `MODAL_ENDPOINT_TOKEN` for the API. Use the same API token on the local backend. After configuring Modal and reviewing the data handling requirements, deployment is a separate step.
 
 ```sh
-./setup.sh
-# To choose a Python interpreter, use PYTHON=python3.13 ./setup.sh
+source .venv/bin/activate
+pip install -r modal/requirements.txt  # or uv pip install -r modal/requirements.txt
+modal setup
+modal deploy modal/modal_app.py
 ```
 
-Start the two processes from the repository root in separate terminals.
+Use the deployed API base URL in the local environment file. An authenticated health response verifies API access only. It does not verify the weights or output.
+
+### Start private mode
+
+Start each process from the repository root in its own terminal.
 
 ```sh
 (cd backend && ../.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8001)
+(cd frontend && npm run private)
 ```
+
+Open [the loopback viewer](http://127.0.0.1:5173/). Review the selected frames, expand **Optional MedGemma analysis**, and authorize the request before choosing **Send for analysis**. Each request requires consent. With no configured service the app stops after the status check.
+
+Private analysis sends one PNG preview of the selected frame from each open image through FastAPI to the configured model service. Filenames, report text, display filters and other slices stay in the browser. Pixels can still contain identifiers. The browser requests deletion of temporary previews after analysis. Interrupted requests can leave files in `backend/uploads/`. Review and clear that directory as needed. Keep this backend on loopback since it has no local user authentication. Model output is unverified.
+
+## Verification
+
+After `./setup.sh` and `npm run build` in `frontend/`, run the commands below from the repository root. Use `uv pip install` instead of `pip install` in an environment created by uv without pip.
 
 ```sh
-(cd frontend && npm run dev)
+source .venv/bin/activate
+pip install playwright -r modal/requirements.txt
+python -m playwright install chromium
+python scripts/test_reader.py
+(cd backend && python -m unittest -v test_smoke)
+python scripts/test_modal_access.py -v
 ```
 
-Open [the workstation](http://127.0.0.1:5173/). The frontend defaults to `http://127.0.0.1:8001` for FastAPI. If needed set `VITE_API_BASE_URL` in `frontend/.env.local` and `CORS_ALLOW_ORIGINS` in `backend/.env`. Never put service credentials in Vite variables.
-
-### How data moves
-
-- FastAPI accepts PNG, JPEG, single-frame DICOM and NIfTI inputs. It creates a PNG preview, keeps it under `backend/uploads/` by default and serves it by ID. The NIfTI converter selects **one slice**. The model receives a 2D preview even if the source is a volume.
-- Removing an upload or choosing **Clear session** asks the backend to delete previews. Closing the tab does not delete them. Review the upload directory after a session. Previously saved originals from older versions may still be present.
-- Leaving `MODAL_ENDPOINT_URL` empty enables local previews and the prewritten walkthrough. The inference routes return HTTP 503 in this mode. With an endpoint configured, analyzing a file sends its processed preview and supplied context to that endpoint. The optional edge map visualizes image contrast and does not establish where the model focused.
-- Keep the workstation on loopback. It has no user authentication or access isolation. Removing metadata does not remove identifiers burned into pixels. The application cannot establish that an image is anonymous.
-
-## Local checks
-
-The backend tests create images in memory, use a temporary directory and replace the remote call with a test double. They check PNG, DICOM and NIfTI previews, deletion, invalid input, disabled inference and the request format. They neither fetch weights nor verify model output.
-
-```sh
-(cd backend && ../.venv/bin/python -m unittest -v test_smoke)
-(cd frontend && npm run build && npm run build:demo)
-```
-
-For the static demo, verify that 26 mm shows a 30% increase from baseline, 14 mm shows a 30% decrease, and 20 mm shows no change. **Reset** restores 26 mm. Both report styles should agree.
-
-## Optional model integration
-
-The reference in [modal/modal_app.py](modal/modal_app.py) uses [google/medgemma-1.5-4b-it](https://huggingface.co/google/medgemma-1.5-4b-it). Hosting it requires authorized weight access, a Modal account and paid GPU resources. Configure the model token in Modal's secret store under `huggingface-secret` as `HF_TOKEN`. The reference service alone has no client authentication. Restrict access before deploying it.
-
-Point `MODAL_ENDPOINT_URL` in `backend/.env` to your protected inference service's base URL and restart FastAPI. The service exposes `POST /analyze` and `POST /compare`. The [local status endpoint](http://127.0.0.1:8001/api/status) checks route reachability only. A working model requires a separate verification with an authorized test input.
+The browser tests use generated pixels and text under the production subpath at desktop and mobile widths. They check file decoding, linked controls, report comparison, clearing data and absence of network requests after load. The backend checks use local test doubles. They do not download model weights, start a GPU or send patient data.

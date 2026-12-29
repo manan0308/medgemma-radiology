@@ -1,7 +1,0 @@
-body { --accent-h: 194; --accent: #006b69; --faint: #545e65; --muted: #485259; }
-.film { color: #eef1f4; }
-.film svg { display: block; width: 100%; }
-input { accent-color: var(--accent); cursor: pointer; }
-@media (max-width: 480px) {
-  .film figcaption { flex-direction: column; gap: 2px; font-size: 12px; }
-}

@@ -1,18 +1,25 @@
+import os
+import secrets
+
 import modal
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Depends, FastAPI, Header, HTTPException
 
 app = modal.App("medgemma-inference")
 
-# Create FastAPI app with CORS
-web_app = FastAPI()
-web_app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # Allow all origins for development
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+def require_private_access(authorization: str = Header(default="")):
+    token = os.getenv("MODAL_ENDPOINT_TOKEN", "").strip()
+    if not token or not secrets.compare_digest(authorization.encode(), ("Bearer " + token).encode()):
+        raise HTTPException(status_code=401, detail="Private endpoint")
+
+
+web_app = FastAPI(dependencies=[Depends(require_private_access)], docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@web_app.get("/health")
+async def health():
+    return {"status": "ready"}
+
 
 # Define container image with dependencies
 image = (
@@ -601,7 +608,7 @@ async def analyze_route(request: dict):
     generate_heatmap = request.get("generate_heatmap", False)
 
     inference = MedGemmaInference()
-    return inference.analyze.remote(
+    return await inference.analyze.remote.aio(
         image_bytes,
         mode=mode,
         modality=modality,
@@ -631,7 +638,7 @@ async def compare_route(request: dict):
     context = request.get("context")
 
     inference = MedGemmaInference()
-    return inference.compare_images.remote(
+    return await inference.compare_images.remote.aio(
         current_bytes,
         prior_bytes,
         modality=modality,
@@ -640,56 +647,11 @@ async def compare_route(request: dict):
 
 
 @app.function(
-    gpu="A10G",
-    image=image,
-    secrets=[modal.Secret.from_name("huggingface-secret")],
+    image=modal.Image.debian_slim(python_version="3.11").pip_install("fastapi"),
+    secrets=[modal.Secret.from_name("medgamma-api")],
     timeout=600,
-    scaledown_window=120,
 )
 @modal.asgi_app()
 def fastapi_app():
-    """Serve the FastAPI app with CORS enabled."""
+    """Only the authenticated API can invoke the GPU worker."""
     return web_app
-
-
-# Local testing
-@app.local_entrypoint()
-def main():
-    """Test the model locally"""
-    import requests
-
-    # Download a sample chest X-ray
-    image_url = "https://upload.wikimedia.org/wikipedia/commons/c/c8/Chest_Xray_PA_3-8-2010.png"
-    response = requests.get(image_url, headers={"User-Agent": "MedGemma-Test"})
-    image_bytes = response.content
-
-    inference = MedGemmaInference()
-
-    # Test with context
-    context = {
-        "chief_complaint": "Persistent cough",
-        "duration": "2 weeks",
-        "history": ["smoker", "hypertension"]
-    }
-
-    result = inference.analyze.remote(
-        image_bytes,
-        mode="both",
-        modality="chest_xray",
-        context=context,
-        generate_heatmap=True
-    )
-
-    print("\n" + "="*50)
-    print("TECHNICAL ANALYSIS:")
-    print("="*50)
-    print(result["technical"])
-
-    print("\n" + "="*50)
-    print("SIMPLE EXPLANATION:")
-    print("="*50)
-    print(result["simple"])
-
-    print("\n" + "="*50)
-    print("HEATMAP GENERATED:", "Yes" if result.get("heatmap") else "No")
-    print("="*50)

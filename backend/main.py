@@ -6,13 +6,11 @@ import os
 load_dotenv()
 
 from routers import upload, analyze
-from services.modal_client import check_modal_health
+from services.modal_client import check_modal_health, get_modal_analyze_url
 
 DEFAULT_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
 ]
 
 
@@ -57,7 +55,7 @@ async def health_check():
 @app.get("/api/status")
 async def service_status():
     """Combined backend + Modal status for the frontend."""
-    modal_configured = bool(os.getenv("MODAL_ENDPOINT_URL", "").strip())
+    modal_configured = bool(get_modal_analyze_url())
     modal_reachable = await check_modal_health() if modal_configured else False
     return {
         "backend_status": "healthy",

@@ -17,7 +17,7 @@ def require_inference():
     if not get_modal_analyze_url():
         raise HTTPException(
             status_code=503,
-            detail="Inference is disabled. Configure MODAL_ENDPOINT_URL to run the model.",
+            detail="Inference is disabled. Set up the private inference service first.",
         )
 
 
