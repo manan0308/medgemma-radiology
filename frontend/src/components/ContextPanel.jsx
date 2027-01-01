@@ -11,9 +11,11 @@ const COMMON_HISTORY = [
   'immunocompromised',
 ];
 
-export default function ContextPanel() {
-  const { patientContext, setPatientContext } = useStore();
-  const [open, setOpen] = useState(true);
+export default function ContextPanel({ file }) {
+  const { changeFile } = useStore();
+  const patientContext = file.context;
+  const setPatientContext = (context) => changeFile(file.id, { context });
+  const [open, setOpen] = useState(false);
 
   const set = (k, v) => setPatientContext({ ...patientContext, [k]: v });
   const toggleHist = (tag) => {
@@ -40,19 +42,25 @@ export default function ContextPanel() {
             <label className="eyebrow block mb-1">Chief complaint</label>
             <input
               className="input"
-              placeholder="e.g. persistent cough × 2 weeks"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Optional note"
+              aria-label="Chief complaint"
               value={patientContext.chief_complaint || ''}
               onChange={(e) => set('chief_complaint', e.target.value)}
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid context-row gap-2">
             <div>
               <label className="eyebrow block mb-1">Age</label>
               <input
                 className="input"
+                autoComplete="off"
+                spellCheck={false}
                 inputMode="numeric"
-                placeholder="45"
+                placeholder="Age"
+                aria-label="Age"
                 value={patientContext.age || ''}
                 onChange={(e) => set('age', e.target.value)}
               />

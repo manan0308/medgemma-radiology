@@ -1,135 +1,269 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Icon } from './Icon';
-import { useStore } from '../store/useStore';
+import { DEFAULT_DISPLAY, useStore } from '../store/useStore';
 import { modalityAbbr } from '../lib/format';
+import { drawFrame } from '../reader/files';
 
-function Placeholder({ file }) {
+const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+
+export function Picture({ file, frame = file.frame, thumbnail = false, forwarded }) {
+  const canvas = useRef();
+  const { zoom, x, y, brightness, contrast, inverted } = file.display;
+  useEffect(() => {
+    const surface = canvas.current;
+    drawFrame(surface, file.study, frame);
+    if (forwarded) forwarded.current = surface;
+  }, [file.study, frame, forwarded]);
   return (
-    <div className="stripes-placeholder w-full h-full flex items-center justify-center relative">
-      <div className="text-center">
-        <div className="eyebrow mb-1 opacity-70">Placeholder</div>
-        <div className="font-display text-3xl text-muted">{file.placeholderLabel || 'scan'}</div>
-        <div className="font-mono text-[10px] text-faint mt-2">Drop real image to preview</div>
+    <canvas
+      ref={canvas}
+      role="img"
+      aria-label={file.name + ' slice ' + (frame + 1)}
+      className="w-full h-full object-contain"
+      style={
+        thumbnail
+          ? undefined
+          : {
+              transform: 'translate(' + x + '%, ' + y + '%) scale(' + zoom / 100 + ')',
+              filter:
+                'brightness(' +
+                brightness +
+                '%) contrast(' +
+                contrast +
+                '%) invert(' +
+                Number(inverted) +
+                ')',
+            }
+      }
+    />
+  );
+}
+
+function zoomPatch(display, value) {
+  const zoom = clamp(value, 100, 500);
+  const max = (zoom - 100) / 2;
+  return { zoom, x: clamp(display.x, -max, max), y: clamp(display.y, -max, max) };
+}
+
+export function Film({ file, canvasRef }) {
+  const { adjustDisplay, tweaks } = useStore();
+  const { zoom, x, y } = file.display;
+  const pan = useRef(null);
+  const adjust = (patch) => adjustDisplay(file.id, patch);
+  const max = (zoom - 100) / 2;
+  const keys = (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = e.shiftKey ? 15 : 5;
+    switch (e.key) {
+      case '+':
+      case '=':
+        adjust(zoomPatch(file.display, zoom + 25));
+        break;
+      case '-':
+        adjust(zoomPatch(file.display, zoom - 25));
+        break;
+      case '0':
+        adjust(zoomPatch(file.display, 100));
+        break;
+      case 'ArrowLeft':
+      case 'ArrowRight':
+        if (!max) return;
+        adjust({ x: clamp(x + (e.key === 'ArrowLeft' ? -step : step), -max, max) });
+        break;
+      case 'ArrowUp':
+      case 'ArrowDown':
+        if (!max) return;
+        adjust({ y: clamp(y + (e.key === 'ArrowUp' ? -step : step), -max, max) });
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  };
+  return (
+    <div className="film relative overflow-hidden flex-1">
+      <div
+        className={'pan absolute inset-0' + (max ? ' zoomed' : '')}
+        role="group"
+        tabIndex={0}
+        aria-label="Image controls. Plus and minus zoom, arrow keys pan, zero fits."
+        onKeyDown={keys}
+        onPointerDown={(e) => {
+          if (!max || !e.isPrimary) return;
+          pan.current = { id: e.pointerId, cx: e.clientX, cy: e.clientY, x, y };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const start = pan.current;
+          if (!start || start.id !== e.pointerId) return;
+          const dx = ((e.clientX - start.cx) * 100) / e.currentTarget.clientWidth;
+          const dy = ((e.clientY - start.cy) * 100) / e.currentTarget.clientHeight;
+          adjust({ x: clamp(start.x + dx, -max, max), y: clamp(start.y + dy, -max, max) });
+        }}
+        onLostPointerCapture={() => {
+          pan.current = null;
+        }}
+      >
+        <Picture file={file} forwarded={canvasRef} />
+      </div>
+      <div className="film-meta absolute font-mono">
+        {tweaks.view === 'patient'
+          ? file.entry
+            ? 'Public scan'
+            : 'Personal file'
+          : file.study.kind + ' · ' + file.study.width + ' × ' + file.study.height}
+      </div>
+    </div>
+  );
+}
+
+export function Zoom({ file }) {
+  const { adjustDisplay } = useStore();
+  const { zoom } = file.display;
+  const update = (v) => adjustDisplay(file.id, zoomPatch(file.display, v));
+  return (
+    <div className="zoom flex items-center">
+      <button
+        className="btn btn-ghost btn-xs"
+        aria-label="Zoom out"
+        disabled={zoom <= 100}
+        onClick={() => update(zoom - 25)}
+      >
+        −
+      </button>
+      <button
+        className="btn btn-ghost btn-xs font-mono"
+        aria-label="Fit to window"
+        onClick={() => update(100)}
+      >
+        {zoom}%
+      </button>
+      <button
+        className="btn btn-ghost btn-xs"
+        aria-label="Zoom in"
+        disabled={zoom >= 500}
+        onClick={() => update(zoom + 25)}
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
+export function Slice({ file }) {
+  const { changeFrame } = useStore();
+  const { frames, kind } = file.study;
+  return frames > 1 ? (
+    <label className="slice hairline-t flex items-center gap-2 px-3">
+      <span className="text-xs text-muted">{kind === 'DICOM' ? 'Frame' : 'Slice'}</span>
+      <input
+        type="range"
+        min={1}
+        max={frames}
+        aria-label={kind === 'DICOM' ? 'Frame' : 'Slice'}
+        value={file.frame + 1}
+        onChange={(e) => changeFrame(file.id, Number(e.target.value) - 1)}
+      />
+      <output className="font-mono text-xs">
+        {file.frame + 1}/{frames}
+      </output>
+    </label>
+  ) : null;
+}
+
+export function Display({ file }) {
+  const { adjustDisplay } = useStore();
+  const adjust = (patch) => adjustDisplay(file.id, patch);
+  return (
+    <div className="surface p-3">
+      <div className="eyebrow mb-1">Display · {file.name}</div>
+      {['brightness', 'contrast'].map((key) => (
+        <label key={key} className="flex items-center gap-2 text-xs adjustment">
+          <span className="capitalize text-muted">{key}</span>
+          <input
+            type="range"
+            min="20"
+            max="220"
+            value={file.display[key]}
+            aria-label={key === 'brightness' ? 'Brightness' : 'Contrast'}
+            onChange={(e) => adjust({ [key]: Number(e.target.value) })}
+          />
+          <output className="font-mono text-[10px]">{file.display[key]}%</output>
+        </label>
+      ))}
+      <div className="flex gap-2 mt-1">
+        <button
+          className={'btn btn-sm' + (file.display.inverted ? ' chip-active' : '')}
+          aria-pressed={file.display.inverted}
+          onClick={() => adjust({ inverted: !file.display.inverted })}
+        >
+          Invert
+        </button>
+        <button className="btn btn-sm" onClick={() => adjust(DEFAULT_DISPLAY)}>
+          Reset view
+        </button>
       </div>
     </div>
   );
 }
 
 export default function Viewer() {
-  const { selected, showHeatmap, setShowHeatmap, results, tweaks, setError } = useStore();
+  const { selected, setError } = useStore();
   const file = selected();
-  const result = file ? results[file.id] : null;
-  const [zoom, setZoom] = useState(1);
-  const patientCopy = {
-    brain_mri:
-      'This is a derived axial brain MRI view. The colored area marks the tumor region used in the longitudinal demo so you can compare how it changes over time.',
-    chest_xray:
-      "This is a chest X-ray taken from the front. The bright areas are bone (ribs, spine), and the dark areas are air inside your lungs.",
-    general:
-      'This panel shows the preview. The optional edge map highlights contrast changes.',
-  };
-
+  const canvas = useRef(null);
   if (!file) {
     return (
-      <div className="flex-1 surface flex items-center justify-center dot-grid" style={{ margin: 16, borderRadius: 10 }}>
-        <div className="text-center max-w-sm">
-          <div className="eyebrow mb-3">No scan loaded</div>
-          <h2 className="font-display text-4xl mb-2">A calmer second opinion.</h2>
+      <div
+        className="flex-1 surface flex items-center justify-center dot-grid mg-blank"
+        style={{ margin: 16, borderRadius: 10 }}
+      >
+        <div className="text-center max-w-sm p-4">
+          <div className="eyebrow mb-3 opacity-70">No scan loaded</div>
+          <h2 className="font-display text-4xl mb-2">Compare your studies.</h2>
           <p className="text-sm text-muted">
-            Launch the MRI walkthrough from the left for a zero-setup demo, or drop a CT, MRI, or
-            X-ray into the upload panel. First live runs can take up to 60-90 seconds while the
-            GPU wakes.
+            Open a scan to explore it. Open two to view them side by side. Choose Reports to compare wording
+            without loading an image.
           </p>
         </div>
       </div>
     );
   }
-
-  const downloadPreview = async () => {
-    if (!file.preview) return;
-
-    try {
-      const response = await fetch(file.preview);
-      const blob = await response.blob();
-      const downloadUrl = window.URL.createObjectURL(blob);
+  const downloadPreview = () => {
+    canvas.current?.toBlob((blob) => {
+      if (!blob) {
+        setError('Could not create a PNG.');
+        return;
+      }
+      const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      const baseName = file.name.replace(/\.[^.]+$/, '');
-
-      link.href = downloadUrl;
-      link.download = `${baseName || 'medgamma-preview'}.png`;
-      document.body.appendChild(link);
+      link.href = url;
+      link.download = 'MedGamma-slice-' + (file.frame + 1) + '.png';
       link.click();
-      link.remove();
-      window.URL.revokeObjectURL(downloadUrl);
-    } catch {
-      setError('Could not download the preview image.');
-    }
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    });
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0" style={{ margin: 16 }}>
-      {/* Viewer chrome */}
+    <div className="mg-single flex-1 flex flex-col min-h-0" style={{ margin: 16 }}>
       <div className="surface overflow-hidden flex flex-col min-h-0 flex-1">
-        {/* toolbar */}
-        <div className="hairline h-10 px-3 flex items-center gap-2 shrink-0">
-          <span className="font-mono text-[10px] text-faint">
-            {modalityAbbr(file.sampleModality || 'general')} · {file.name}
+        <div className="mg-viewbar hairline h-10 px-3 flex items-center gap-2 shrink-0">
+          <span className="font-mono text-[10px] text-muted truncate">
+            {modalityAbbr(file.modality)} · {file.name}
           </span>
           <div className="grow-1" />
-          <div className="flex items-center gap-1">
-            <button className="btn btn-ghost btn-xs" onClick={() => setZoom((z) => Math.max(0.5, z - 0.1))}>−</button>
-            <span className="font-mono text-[10px] text-muted w-10 text-center">{Math.round(zoom * 100)}%</span>
-            <button className="btn btn-ghost btn-xs" onClick={() => setZoom((z) => Math.min(3, z + 0.1))}>+</button>
-          </div>
+          <Zoom file={file} />
           <div style={{ width: 1, height: 16, background: 'var(--line)' }} />
-          {result?.heatmap && (
-            <button
-              onClick={() => setShowHeatmap(!showHeatmap)}
-              className={`btn btn-xs ${showHeatmap ? 'chip-active' : ''}`}
-              style={showHeatmap ? { background: 'var(--accent-soft)', color: 'var(--accent-ink)', borderColor: 'transparent' } : {}}
-            >
-              <Icon name="spark" size={11} />
-              Heatmap
-            </button>
-          )}
-          <button className="btn btn-ghost btn-xs" onClick={downloadPreview} disabled={!file.preview}>
+          <button
+            className="btn btn-ghost btn-xs"
+            title="Save the unadjusted slice as a PNG"
+            onClick={downloadPreview}
+          >
             <Icon name="download" size={11} />
             Preview PNG
           </button>
         </div>
-
-        {/* image */}
-        <div className="flex-1 film relative overflow-hidden">
-          <div
-            className="absolute inset-0 flex items-center justify-center"
-            style={{ transform: `scale(${zoom})`, transition: 'transform .2s ease' }}
-          >
-            <div className="relative" style={{ width: '70%', aspectRatio: '4/3', maxWidth: '80%' }}>
-              {file.preview ? (
-                <img
-                  src={result?.heatmap && showHeatmap ? 'data:image/png;base64,' + result.heatmap : file.preview}
-                  alt={result?.heatmap && showHeatmap ? 'Image edge map' : file.name}
-                  className="w-full h-full object-contain rounded-sm"
-                />
-              ) : (
-                <Placeholder file={file} />
-              )}
-            </div>
-          </div>
-
-          {/* Tweak view overlay — patient mode gets an "what you're looking at" caption */}
-          {tweaks.view === 'patient' && (
-            <div
-              className="absolute left-4 right-4 bottom-12 p-3 rounded-md"
-              style={{ background: 'rgba(0,0,0,0.55)', color: 'white', backdropFilter: 'blur(6px)' }}
-            >
-              <div className="eyebrow mb-1" style={{ color: 'oklch(0.85 0.06 85)' }}>What you're looking at</div>
-              <p className="text-xs leading-relaxed">
-                {file.demoPair ? patientCopy.brain_mri : patientCopy.general}
-              </p>
-            </div>
-          )}
-        </div>
+        <Film file={file} canvasRef={canvas} />
+        <Slice file={file} />
       </div>
     </div>
   );

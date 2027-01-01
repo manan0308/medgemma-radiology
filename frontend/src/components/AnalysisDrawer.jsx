@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Icon } from './Icon';
 import { useStore } from '../store/useStore';
-import { analyzeUploadedFile } from '../utils/api';
-import { renderReport, modalityAbbr } from '../lib/format';
+import { openText, TEXT_LIMIT } from '../reader/files';
+import { modalityAbbr, formatBytes } from '../lib/format';
 
 function TabBar({ value, onChange, options }) {
   return (
@@ -33,205 +33,126 @@ function TabBar({ value, onChange, options }) {
 }
 
 export default function AnalysisDrawer() {
-  const {
-    selected,
-    results,
-    analyzing,
-    setAnalyzing,
-    setResult,
-    setError,
-    clearError,
-    modality,
-    patientContext,
-    generateHeatmap,
-    coldStart,
-    setColdStart,
-    tweaks,
-    setComparisonMode,
-    setActivePane,
-  } = useStore();
+  const { selected, changeFile, setActivePane, tweaks, setError } = useStore();
   const file = selected();
-  const result = file ? results[file.id] : null;
-  const [tab, setTab] = useState(tweaks.view === 'patient' ? 'simple' : 'technical');
-
-  React.useEffect(() => {
-    setTab(tweaks.view === 'patient' ? 'simple' : 'technical');
-  }, [tweaks.view]);
-
-  const run = async () => {
-    if (!file) return;
-    clearError();
-    setAnalyzing(true);
-    setColdStart(true);
-    const coldTimer = setTimeout(() => setColdStart(false), 6000);
+  const [tab, setTab] = useState('technical');
+  const token = React.useRef(0);
+  React.useEffect(
+    () => () => {
+      token.current++;
+    },
+    [],
+  );
+  if (!file) return null;
+  const load = async (source) => {
+    if (!source) return;
+    const id = ++token.current;
     try {
-      if (file.serverBacked) {
-        const r = await analyzeUploadedFile(file.id, {
-          mode: 'both',
-          modality,
-          context: Object.keys(patientContext).length ? patientContext : null,
-          generateHeatmap,
-        });
-        if (r.error) setError(r.error);
-        else setResult(file.id, r);
-      } else if (file.resultTemplate) {
-        setResult(file.id, file.resultTemplate);
-      } else {
-        setError('This file is not connected to the backend upload flow.');
-      }
-    } catch (e) {
-      setError(e.response?.data?.detail || e.message || 'Analysis failed.');
-    } finally {
-      clearTimeout(coldTimer);
-      setColdStart(false);
-      setAnalyzing(false);
+      const report = await openText(source);
+      if (id === token.current) changeFile(file.id, { report });
+    } catch (error) {
+      if (id === token.current) setError(error.message);
     }
   };
-
-  if (!file) return null;
-
   return (
     <aside
-      className="shrink-0 surface flex flex-col min-h-0"
-      style={{ width: 460, margin: '16px 16px 16px 0', borderRadius: 10 }}
+      className="analysis-drawer shrink-0 surface flex flex-col min-h-0"
+      style={{ margin: '16px 16px 16px 0', borderRadius: 10 }}
     >
-      {/* header */}
       <div className="hairline px-4 py-3 flex items-start gap-3 shrink-0">
         <div className="flex-1 min-w-0">
-          <div className="eyebrow mb-1">Analysis</div>
-          <div className="font-display text-xl leading-tight">
-            {file.resultTemplate ? 'Sample report' : result ? 'Report ready' : analyzing ? 'Analyzing…' : 'Not yet analyzed'}
-          </div>
+          <div className="eyebrow mb-1">Study</div>
+          <div className="font-display text-xl leading-tight">{file.name}</div>
           <div className="text-[11px] font-mono text-faint mt-1">
-            {file.resultTemplate ? 'Prewritten example · no AI inference' :
-              modalityAbbr(modality) + ' · edge map ' + (generateHeatmap ? 'on' : 'off')}
-            {patientContext.age ? ` · ${patientContext.age}${patientContext.sex || ''}` : ''}
+            {modalityAbbr(file.modality)} · {file.study.kind} · {formatBytes(file.size)}
           </div>
         </div>
-
-        <button
-          className="btn btn-primary btn-sm shrink-0"
-          onClick={run}
-          disabled={analyzing}
-        >
-          {analyzing ? <span className="spin" /> : <Icon name="play" size={12} />}
-          {file.resultTemplate ? 'Show sample' : analyzing ? 'Analyzing' : result ? 'Re-run' : 'Analyze'}
-        </button>
       </div>
-
-      {/* cold start */}
-      {analyzing && coldStart && (
-        <div
-          className="px-4 py-2.5 text-[11px] font-mono flex items-center gap-2"
-          style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
-        >
-          <Icon name="info" size={12} />
-          Warming GPU (A10G) · first request takes 60–90s
-        </div>
-      )}
-
-      {/* tabs */}
       <TabBar
         value={tab}
         onChange={setTab}
         options={[
-          { id: 'technical', label: 'Radiology report' },
-          { id: 'simple', label: 'Plain English' },
-          { id: 'findings', label: 'Findings' },
+          { id: 'technical', label: 'Details' },
+          { id: 'report', label: 'Report' },
+          { id: 'notes', label: 'Notes' },
         ]}
       />
-
-      {/* body */}
-      <div className="flex-1 overflow-y-auto p-5">
-        {!result && !analyzing && (
-          <div className="h-full flex flex-col items-center justify-center text-center">
-            <div className="w-12 h-12 rounded-md flex items-center justify-center mb-3" style={{ background: 'var(--sunken)' }}>
-              <Icon name="spark" size={18} />
+      <div className="flex-1 overflow-y-auto p-5 text-sm leading-relaxed">
+        {tab === 'technical' &&
+          (tweaks.view === 'patient' ? (
+            <p>
+              This {file.entry ? 'public study' : 'local file'} contains{' '}
+              {file.study.frames === 1 ? 'one image' : file.study.frames + ' images'}. You can magnify the
+              image with + and drag to look around. Attach your own written report in the Report tab.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <div className="eyebrow">Image details</div>
+              <p>
+                {file.study.width} × {file.study.height} pixels
+                <br />
+                {file.study.frames} {file.study.frames === 1 ? 'image' : 'images'}
+                <br />
+                {file.entry ? file.entry.source + ' · public research data' : 'Personal file in this tab'}
+              </p>
+              <p className="text-muted">
+                Images follow stored pixel order. There is no anatomical reorientation, registration or
+                physical scale correction.
+              </p>
+              <p className="text-xs text-muted">
+                This viewer does not generate medical findings. For interpretation, consult a qualified
+                clinician.
+              </p>
             </div>
-            <div className="text-sm text-muted mb-0.5">Configure context, then analyze.</div>
-            <div className="text-[11px] font-mono text-faint">ETA 10–30s warm · 60–90s cold</div>
+          ))}
+        {tab !== 'technical' && (
+          <div className="space-y-3">
+            <p className="text-muted">
+              {tab === 'report'
+                ? 'Attach an existing report for this image.'
+                : 'Write down questions for your next appointment.'}
+            </p>
+            {tab === 'report' && (
+              <label className="btn btn-sm cursor-pointer">
+                <Icon name="file" size={13} /> Open .txt
+                <input
+                  type="file"
+                  accept=".txt,text/plain"
+                  className="sr-only"
+                  onChange={(e) => {
+                    load(e.target.files[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            )}
+            <textarea
+              className="input"
+              aria-label={tab === 'report' ? 'Study report' : 'Study notes'}
+              rows="11"
+              spellCheck={false}
+              autoComplete="off"
+              autoCorrect="off"
+              maxLength={TEXT_LIMIT}
+              value={file[tab]}
+              onChange={(e) => {
+                token.current++;
+                changeFile(file.id, { [tab]: e.target.value });
+              }}
+            />
           </div>
         )}
-
-        {analyzing && !result && (
-          <div className="space-y-3 animate-fade-in">
-            <div className="skel h-3 w-1/3" />
-            <div className="skel h-2.5 w-full" />
-            <div className="skel h-2.5 w-11/12" />
-            <div className="skel h-2.5 w-4/5" />
-            <div className="skel h-3 w-1/4 mt-6" />
-            <div className="skel h-2.5 w-full" />
-            <div className="skel h-2.5 w-10/12" />
-            <div className="skel h-2.5 w-9/12" />
-            <div className="skel h-2.5 w-11/12" />
-          </div>
-        )}
-
-        {result && tab === 'technical' && (
-          <div
-            className="report text-[13px] leading-[1.6]"
-            dangerouslySetInnerHTML={{ __html: renderReport(result.technical) }}
-          />
-        )}
-        {result && tab === 'simple' && (
-          <div
-            className="report text-[14px] leading-[1.65]"
-            dangerouslySetInnerHTML={{ __html: renderReport(result.simple) }}
-          />
-        )}
-        {result && tab === 'findings' && <FindingsList result={result} />}
       </div>
-
-      {/* footer actions */}
-      {result && (
-        <div className="hairline-t px-4 py-3 flex items-center gap-2 shrink-0">
-          <button className="btn btn-sm" onClick={() => setActivePane('export')}>
-            <Icon name="download" size={12} />
-            PDF
-          </button>
-          <button
-            className="btn btn-sm btn-ghost"
-            onClick={() => {
-              setComparisonMode(true);
-              setActivePane('compare');
-            }}
-          >
-            <Icon name="compare" size={12} />
-            Compare to prior
-          </button>
-          <div className="grow-1" />
-          <span className="text-[10px] font-mono text-faint">educational use only</span>
-        </div>
-      )}
+      <div className="hairline-t px-4 py-3 flex items-center gap-2 shrink-0">
+        <button className="btn btn-sm" onClick={() => setActivePane('export')}>
+          <Icon name="download" size={12} />
+          PDF
+        </button>
+        <button className="btn btn-sm btn-ghost" onClick={() => setActivePane('reports')}>
+          <Icon name="compare" size={12} />
+          Compare reports
+        </button>
+      </div>
     </aside>
-  );
-}
-
-function FindingsList({ result }) {
-  const findings = result?.findings;
-  if (!findings?.length) {
-    return <p className="text-muted text-sm">No separate findings were supplied. See the report.</p>;
-  }
-  const sevColor = {
-    ok: 'var(--ok)',
-    warn: 'oklch(0.72 0.14 85)',
-    alert: 'var(--danger)',
-    info: 'var(--faint)',
-  };
-  return (
-    <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
-      {findings.map((f, i) => (
-        <div key={i} className="py-2.5 flex items-start gap-3">
-          <span
-            className="mt-1.5 shrink-0 rounded-full"
-            style={{ width: 6, height: 6, background: sevColor[f.severity] }}
-          />
-          <div className="flex-1 min-w-0">
-            <div className="text-[11px] font-mono text-faint uppercase tracking-wider">{f.label}</div>
-            <div className="text-[13px] mt-0.5">{f.value}</div>
-          </div>
-        </div>
-      ))}
-    </div>
   );
 }

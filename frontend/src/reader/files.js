@@ -134,15 +134,15 @@ export async function openStudy(file) {
   check(file.size && file.size <= MAX_BYTES, 'Select a nonempty image up to 32 MiB.');
   try {
     const buffer = /\.nii\.gz$/i.test(file.name) ? await unpack(file) : await file.arrayBuffer();
-    if (/\.nii(\.gz)?$/i.test(file.name)) return niftiStudy(buffer);
+    if (/\.nii(\.gz)?$/i.test(file.name)) return { ...niftiStudy(buffer), bytes: buffer.byteLength };
     if (/\.(dcm|dicom)$/i.test(file.name) ||
         (buffer.byteLength >= 132 && new DataView(buffer).getUint32(128) === 0x4449434d)) {
-      return dicomStudy(buffer);
+      return { ...dicomStudy(buffer), bytes: buffer.byteLength };
     }
     const [width, height, type] = rasterSize(new DataView(buffer));
     dimensions(width, height);
     const image = await createImageBitmap(new Blob([buffer], { type }));
-    return { width: image.width, height: image.height, frames: 1, image, kind: type === 'image/png' ? 'PNG' : 'JPEG' };
+    return { width: image.width, height: image.height, frames: 1, bytes: image.width * image.height * 4, image, kind: type === 'image/png' ? 'PNG' : 'JPEG' };
   } catch (error) {
     if (error instanceof RangeError && !/offset|DataView|length|ArrayBuffer/i.test(error.message)) throw error;
     throw new Error('This file could not be read. Check the format or try a PNG export.');

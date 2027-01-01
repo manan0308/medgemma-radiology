@@ -24,9 +24,11 @@ npm run build
 npm run preview
 ```
 
-Open [the local reader](http://127.0.0.1:4173/). For a VPS, publish **only the contents of `frontend/dist/`** to a static HTTPS directory ending with a slash, such as `/ai-tinkering/radiology/`. Vite emits relative asset URLs. Include the generated `library/` directory, its `LICENSE.txt` and its static `.nii.gz` files when publishing with the library. The public build excludes private inference code and limits file requests to the same origin. Keep analytics, proxy script injection and external assets off this route.
+Open [the local reader](http://127.0.0.1:4173/). For a VPS, publish **only the contents of `frontend/dist/`** to a static HTTPS directory ending with a slash, such as `/ai-tinkering/radiology/`. Vite emits relative asset URLs. Include the generated `library/` directory, its `LICENSE.txt` and its static `.nii.gz` files when publishing with the library. The public build excludes private inference code and limits file requests to the same origin. Keep third-party analytics scripts, proxy script injection and external assets off this route. Exclude all reader actions and user inputs from any site navigation metrics.
 
-To work on the reader use `npm run dev`. The entry point is `frontend/src/reader/Reader.jsx`.
+Use `npm run dev` to work on the original MedGamma interface in `frontend/src/App.jsx` and `frontend/src/components/`. Its in-memory store uses the browser decoders from `src/reader/files.js` and trusted study catalog from `src/reader/Library.jsx`. Fonts are served locally. Keep `font-licenses.txt` with the static assets.
+
+Only `npm run private` in the development server selects the separate `src/reader/Reader.jsx` interface. Static builds always use the local-only interface.
 
 ## Optional private MedGemma integration
 

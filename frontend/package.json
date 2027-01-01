@@ -10,6 +10,9 @@
     "private": "vite --mode private"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.3",
+    "@fontsource-variable/jetbrains-mono": "^6.0.3",
+    "@fontsource/instrument-serif": "^6.0.1",
     "axios": "^1.15.1",
     "dicom-parser": "^1.8.21",
     "diff": "^10.0.1",

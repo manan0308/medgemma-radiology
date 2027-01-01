@@ -25,8 +25,8 @@ export function formatBytes(bytes) {
 export const MODALITIES = [
   { id: 'general', label: 'General', abbr: 'GEN' },
   { id: 'chest_xray', label: 'Chest X-ray', abbr: 'CXR' },
-  { id: 'brain_mri', label: 'Brain MRI', abbr: 'MRI' },
-  { id: 'ct_abdomen', label: 'CT Abdomen/Pelvis', abbr: 'CT' },
+  { id: 'mri', label: 'MRI', abbr: 'MRI' },
+  { id: 'ct', label: 'CT', abbr: 'CT' },
   { id: 'msk', label: 'Musculoskeletal', abbr: 'MSK' },
 ];
 

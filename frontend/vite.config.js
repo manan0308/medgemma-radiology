@@ -13,6 +13,26 @@ export default defineConfig({
   plugins: [
     react(),
     {
+      name: 'bundle-font-licenses',
+      apply: 'build',
+      generateBundle() {
+        const list = [
+          '@fontsource/instrument-serif',
+          '@fontsource-variable/inter',
+          '@fontsource-variable/jetbrains-mono',
+        ];
+        const source = list
+          .map(
+            (dep) =>
+              dep +
+              '\n' +
+              readFileSync(new URL('./node_modules/' + dep + '/LICENSE', import.meta.url), 'utf8'),
+          )
+          .join('\n\n');
+        this.emitFile({ type: 'asset', fileName: 'font-licenses.txt', source });
+      },
+    },
+    {
       name: 'keep-module-order',
       apply: 'build',
       transformIndexHtml: {
@@ -26,14 +46,17 @@ export default defineConfig({
       name: 'offline-reader',
       apply: 'build',
       transformIndexHtml() {
-        return [{
-          tag: 'meta',
-          injectTo: 'head-prepend',
-          attrs: {
-            'http-equiv': 'Content-Security-Policy',
-            content: "default-src 'self'; connect-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'",
+        return [
+          {
+            tag: 'meta',
+            injectTo: 'head-prepend',
+            attrs: {
+              'http-equiv': 'Content-Security-Policy',
+              content:
+                "default-src 'self'; connect-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'",
+            },
           },
-        }];
+        ];
       },
     },
   ],

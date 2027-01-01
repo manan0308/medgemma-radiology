@@ -22,14 +22,20 @@ export default function TweaksPanel() {
 
   return (
     <div
-      className="fixed right-4 bottom-4 surface shadow-lift z-50 animate-slide-up"
+      className="mg-tweaks fixed right-4 bottom-4 surface shadow-lift z-50 animate-slide-up"
       style={{ width: 320 }}
     >
       <div className="px-4 py-3 hairline flex items-center">
         <div className="eyebrow">Tweaks</div>
         <div className="grow-1" />
-        <button className="btn btn-ghost btn-xs" onClick={resetTweaks}>Reset</button>
-        <button className="btn btn-ghost btn-xs" onClick={() => setTweaksOpen(false)}>
+        <button className="btn btn-ghost btn-xs" onClick={resetTweaks}>
+          Reset
+        </button>
+        <button
+          className="btn btn-ghost btn-xs"
+          aria-label="Close tweaks"
+          onClick={() => setTweaksOpen(false)}
+        >
           <Icon name="x" size={11} />
         </button>
       </div>
@@ -38,7 +44,10 @@ export default function TweaksPanel() {
         {/* Theme */}
         <Section label="Theme">
           <Seg
-            options={[{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]}
+            options={[
+              { id: 'light', label: 'Light' },
+              { id: 'dark', label: 'Dark' },
+            ]}
             value={tweaks.theme}
             onChange={(v) => setTweak('theme', v)}
           />
@@ -47,7 +56,10 @@ export default function TweaksPanel() {
         {/* Density */}
         <Section label="Density">
           <Seg
-            options={[{ id: 'comfortable', label: 'Comfortable' }, { id: 'compact', label: 'Compact' }]}
+            options={[
+              { id: 'comfortable', label: 'Comfortable' },
+              { id: 'compact', label: 'Compact' },
+            ]}
             value={tweaks.density}
             onChange={(v) => setTweak('density', v)}
           />
@@ -56,7 +68,10 @@ export default function TweaksPanel() {
         {/* View */}
         <Section label="View">
           <Seg
-            options={[{ id: 'clinician', label: 'Clinician' }, { id: 'patient', label: 'Patient' }]}
+            options={[
+              { id: 'clinician', label: 'Clinician' },
+              { id: 'patient', label: 'Patient' },
+            ]}
             value={tweaks.view}
             onChange={(v) => setTweak('view', v)}
           />
@@ -71,11 +86,16 @@ export default function TweaksPanel() {
                 <button
                   key={a.id}
                   onClick={() => setTweak('accent', a.id)}
+                  aria-label={a.label}
                   title={a.label}
                   className="rounded-full"
                   style={{
-                    width: 22, height: 22, background: a.swatch,
-                    boxShadow: active ? '0 0 0 2px var(--panel), 0 0 0 3.5px var(--ink)' : 'inset 0 0 0 1px rgba(0,0,0,0.1)',
+                    width: 22,
+                    height: 22,
+                    background: a.swatch,
+                    boxShadow: active
+                      ? '0 0 0 2px var(--panel), 0 0 0 3.5px var(--ink)'
+                      : 'inset 0 0 0 1px rgba(0,0,0,0.1)',
                   }}
                 />
               );
@@ -100,7 +120,13 @@ export default function TweaksPanel() {
                   }}
                 >
                   <span
-                    className={t.id === 'serif-sans' ? 'font-display text-lg' : t.id === 'sans-mono' ? 'font-mono text-sm' : 'text-sm'}
+                    className={
+                      t.id === 'serif-sans'
+                        ? 'font-display text-lg'
+                        : t.id === 'sans-mono'
+                          ? 'font-mono text-sm'
+                          : 'text-sm'
+                    }
                     style={{ width: 24 }}
                   >
                     {t.sample}

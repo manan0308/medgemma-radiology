@@ -1,5 +1,5 @@
 import React from 'react';
-import { useStore } from './store/useStore';
+import { useStore, paired } from './store/useStore';
 import { Icon } from './components/Icon';
 import { useTweaksEffect } from './hooks/useTweaks';
 import TopBar from './components/TopBar';
@@ -7,232 +7,210 @@ import Upload from './components/Upload';
 import ModalityPicker from './components/ModalityPicker';
 import ContextPanel from './components/ContextPanel';
 import GalleryStrip from './components/GalleryStrip';
-import Viewer from './components/Viewer';
+import Viewer, { Display } from './components/Viewer';
 import AnalysisDrawer from './components/AnalysisDrawer';
 import History from './components/History';
 import ComparisonView from './components/ComparisonView';
 import PDFPreview from './components/PDFPreview';
 import TweaksPanel from './components/TweaksPanel';
-import DisclaimerModal from './components/DisclaimerModal';
-import { getLongitudinalDemoSession, getSamplePack, SAMPLE_PACK_LIST } from './data/sample';
-import { deleteUploadedFile } from './utils/api';
+import Reports from './components/Reports';
+import { catalog, Credits } from './reader/Library';
+import './index.css';
+import './responsive.css';
 
-const DEMO_AUTOSTART_KEY = 'medgamma.demo.autostart.v1';
-
-function Sidebar() {
+function Sidebar({ close }) {
   const {
+    selected,
+    prior,
+    comparisonTarget,
     comparisonMode,
     setComparisonMode,
-    setComparisonTarget,
-    setComparisonResult,
-    setResult,
-    generateHeatmap,
-    setGenerateHeatmap,
     files,
-    addFiles,
+    uploading,
+    openFiles,
     clearSession,
-    selectFile,
-    setPriorFile,
-    setModality,
-    setPatientContext,
-    setError,
-    setActivePane,
+    activePane,
   } = useStore();
-  const hasFiles = files.length > 0;
-
-  const clearRemoteFiles = async () => {
-    const remoteFiles = files.filter((file) => file.serverBacked);
-    await Promise.all(
-      remoteFiles.map((file) =>
-        deleteUploadedFile(file.id).catch(() => {
-          setError(`Could not clean up uploaded file ${file.name}.`);
-        })
-      )
-    );
+  const file = comparisonMode && comparisonTarget === 'prior' ? prior() : selected();
+  const browse = React.useRef();
+  const open = async (sources, action) => {
+    browse.current?.close();
+    close();
+    await openFiles(sources, action);
   };
-
-  const loadPack = async (packKey) => {
-    const pack = getSamplePack(packKey);
-    if (!pack) return;
-    await clearRemoteFiles();
-    clearSession();
-    setComparisonResult(null);
-    setComparisonMode(false);
-    const added = addFiles(pack.files);
-    setModality(pack.modality);
-    setPatientContext(pack.patientContext || {});
-    if (added[0]) {
-      selectFile(added[0].id);
-      if (added[0].resultTemplate) setResult(added[0].id, added[0].resultTemplate);
-    }
-  };
-
-  const loadLongitudinalDemo = async () => {
-    const demo = getLongitudinalDemoSession();
-    await clearRemoteFiles();
-    clearSession();
-    const added = addFiles(demo.files);
-    const prior = added.find((file) => file.demoRole === 'prior');
-    const current = added.find((file) => file.demoRole === 'current');
-    setModality(demo.modality);
-    setPatientContext(demo.patientContext);
-    if (prior?.resultTemplate) setResult(prior.id, prior.resultTemplate);
-    if (current?.resultTemplate) setResult(current.id, current.resultTemplate);
-    if (current) selectFile(current.id);
-    if (prior) setPriorFile(prior.id);
-    setComparisonTarget('prior');
-    setComparisonResult(demo.comparisonResult);
-    setComparisonMode(true);
-  };
-
-  const hasGuidedDemoLoaded = files.some((file) => file.demoPair?.key === 'gliodil-539-progression');
-
+  const choose = (entry) => open([entry], comparisonMode ? 'compare' : 'open');
   return (
-    <aside
-      className="shrink-0 flex flex-col gap-3 p-3 overflow-y-auto"
-      style={{ width: 320, borderRight: '1px solid var(--line)' }}
-    >
+    <aside className="mg-sidebar shrink-0 flex flex-col gap-3 p-3 overflow-y-auto">
       <Upload />
-
-      <button
-        className={`btn btn-sm ${hasFiles ? 'btn-ghost' : ''}`}
-        onClick={loadLongitudinalDemo}
-        style={hasFiles ? {} : { background: 'var(--sunken)' }}
-      >
-        <Icon name="spark" size={12} />
-        {hasGuidedDemoLoaded ? 'Reload MRI walkthrough' : 'Launch MRI walkthrough'}
-      </button>
-
-      {!hasFiles && (
-        <div className="surface p-3 text-[11px] leading-relaxed text-muted">
-          Uses a real rendered baseline and follow-up pair from GliODIL case 539. The guided demo
-          opens with both scans, prewritten reports, and interval progression already staged.
-        </div>
-      )}
-
-      {hasGuidedDemoLoaded && (
-        <div className="surface p-3 space-y-2">
-          <div className="eyebrow">Walkthrough Loaded</div>
-          <div className="text-[11px] text-muted leading-relaxed">
-            The follow-up MRI is selected, the prior study is pinned, and compare mode is ready to
-            narrate tumor progression without extra setup.
+      {!!catalog.length && (
+        <>
+          <div className="surface p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="eyebrow">Public scans</div>
+              <span className="font-mono text-[10px] text-faint">{catalog.length} studies</span>
+            </div>
+            <div className="grid gap-1">
+              {paired.length === 2 && (
+                <button
+                  className="btn btn-sm btn-ghost justify-between"
+                  disabled={uploading}
+                  onClick={() => open(paired, 'compare')}
+                >
+                  <span>Open paired MRI</span>
+                  <span className="font-mono text-[10px] text-faint">T2 + ADC</span>
+                </button>
+              )}
+              {catalog.some((e) => e.key === 'ct-spleen') && (
+                <button
+                  className="btn btn-sm btn-ghost justify-between"
+                  disabled={uploading}
+                  onClick={() => open([catalog.find((e) => e.key === 'ct-spleen')], 'open')}
+                >
+                  <span>Open CT</span>
+                  <span className="font-mono text-[10px] text-faint">Abdomen</span>
+                </button>
+              )}
+              <button
+                className="btn btn-sm justify-between w-full"
+                disabled={uploading}
+                onClick={() => browse.current.showModal()}
+              >
+                <span>Browse scans</span>
+                <Icon name="layers" size={13} />
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button className="btn btn-xs" onClick={() => setComparisonMode(true)}>
-              <Icon name="compare" size={11} />
-              Open compare
-            </button>
-            <button
-              className="btn btn-ghost btn-xs"
-              onClick={() => {
-                selectFile('gliodil-539-current');
-                setComparisonMode(false);
-                setActivePane('workspace');
-              }}
-            >
-              <Icon name="eye" size={11} />
-              Follow-up report
-            </button>
-          </div>
-        </div>
+          <dialog className="mg-library surface" ref={browse} aria-label="Public scans">
+            <div className="flex justify-between items-center p-4 hairline stick">
+              <h2 className="font-display text-2xl">Public scans</h2>
+              <button
+                className="btn btn-sm"
+                aria-label="Close scan library"
+                onClick={() => browse.current.close()}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+            <div className="p-4 space-y-4 text-sm">
+              <p>
+                {comparisonMode
+                  ? 'Choose a study to open in ' + (comparisonTarget === 'prior' ? 'A' : 'B') + '. '
+                  : 'Choose a study to open in Workspace. '}
+                T2 and ADC are two views of one MRI exam. The other studies come from different people.
+              </p>
+              <div className="volumes grid gap-3">
+                {catalog.map((entry) => (
+                  <button
+                    key={entry.key}
+                    className="surface text-left overflow-hidden"
+                    onClick={() => choose(entry)}
+                  >
+                    <img
+                      className="film object-contain w-full h-32"
+                      loading="lazy"
+                      src={'./library/' + entry.key + '.png'}
+                      alt=""
+                    />
+                    <div className="p-3">
+                      <strong>
+                        {entry.modality} · {entry.name}
+                      </strong>
+                      <div className="text-xs text-muted mt-1">
+                        {entry.source} · {entry.slices} slices · {(entry.bytes / 1e6).toFixed(1)} MB
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+              <Credits />
+            </div>
+          </dialog>
+        </>
       )}
-
+      {file && <Display file={file} />}
+      {file && !file.entry && <ModalityPicker file={file} />}
+      {file && !file.entry && <ContextPanel key={file.id} file={file} />}
       <div className="surface p-3 space-y-2">
-        <div className="eyebrow">Try Sample Cases</div>
-        <div className="text-[11px] text-muted leading-relaxed">
-          These are dataset-derived PNGs exported from `.parquet` and `.nii.gz`, so they load in
-          the current app without extra conversion.
-        </div>
-        <div className="grid gap-2">
-          {SAMPLE_PACK_LIST.map((pack) => (
-            <button
-              key={pack.key}
-              className="btn btn-sm btn-ghost justify-between"
-              onClick={() => loadPack(pack.key)}
-            >
-              <span>{pack.label}</span>
-              <span className="font-mono text-[10px] text-faint">{pack.count} files</span>
-            </button>
-          ))}
-        </div>
+        <div className="eyebrow">Options</div>
+        <button
+          className="text-left w-full flex items-center gap-3"
+          role="switch"
+          aria-label="Comparison mode"
+          aria-checked={comparisonMode}
+          disabled={files.length < 2}
+          onClick={() => {
+            setComparisonMode(!comparisonMode);
+            close();
+          }}
+        >
+          <span className="flex-1 min-w-0">
+            <span className="block text-[12px] text-ink">Comparison mode</span>
+            <span className="block text-[10px] font-mono text-faint">
+              {files.length < 2 ? 'Open two studies to compare' : 'Show two studies together'}
+            </span>
+          </span>
+          <span
+            className="shrink-0 relative rounded-full"
+            style={{
+              width: 28,
+              height: 16,
+              background: comparisonMode ? 'var(--accent)' : 'var(--line-strong)',
+            }}
+          >
+            <span
+              className="absolute top-0.5 rounded-full bg-white"
+              style={{ width: 12, height: 12, left: comparisonMode ? 14 : 2 }}
+            />
+          </span>
+        </button>
       </div>
-
-      <ModalityPicker />
-
-      {/* Toggles */}
-      <div className="surface p-3 space-y-2.5">
-        <div className="eyebrow mb-1">Options</div>
-        <Row
-          label="Image edge map"
-          hint="Highlight contrast changes in the preview"
-          on={generateHeatmap}
-          onChange={setGenerateHeatmap}
-        />
-        <Row
-          label="Comparison mode"
-          hint="Compare current vs. prior study"
-          on={comparisonMode}
-          onChange={setComparisonMode}
-        />
-      </div>
-
-      <ContextPanel />
-
-      <div className="grow-1" />
-
-      {hasFiles && (
+      {(!!files.length || activePane === 'reports') && (
         <button
           className="btn btn-sm btn-ghost"
-          onClick={async () => {
-            await clearRemoteFiles();
+          onClick={() => {
             clearSession();
+            close();
           }}
         >
           <Icon name="x" size={12} />
           Clear session
         </button>
       )}
-
-      <div className="text-[10px] font-mono text-faint leading-relaxed px-1">
-        MedGamma is educational · not for clinical diagnosis.
+      <div className="grow-1" />
+      <div className="text-[11px] text-muted leading-relaxed px-1">
+        Personal files stay in this tab. This viewer cannot diagnose conditions.
+        {!!catalog.length && (
+          <>
+            {' '}
+            <a
+              className="scan-credits underline"
+              href="./library/LICENSE.txt"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Scan credits
+            </a>
+          </>
+        )}
       </div>
     </aside>
   );
 }
 
-function Row({ label, hint, on, onChange }) {
-  return (
-    <div className="flex items-center gap-3">
-      <div className="flex-1 min-w-0">
-        <div className="text-[12px] text-ink">{label}</div>
-        <div className="text-[10px] font-mono text-faint">{hint}</div>
-      </div>
-      <button
-        onClick={() => onChange(!on)}
-        className="shrink-0 relative"
-        style={{
-          width: 28, height: 16, borderRadius: 999,
-          background: on ? 'var(--accent)' : 'var(--line-strong)',
-          transition: 'background .15s',
-        }}
-      >
-        <span
-          className="absolute top-0.5 rounded-full bg-white"
-          style={{ width: 12, height: 12, left: on ? 14 : 2, transition: 'left .15s' }}
-        />
-      </button>
-    </div>
-  );
-}
-
 function ErrorBar() {
-  const { error, clearError } = useStore();
+  const { error, clearError, uploading, uploadProgress, cancel } = useStore();
+  if (uploading)
+    return (
+      <div role="status" className="transfer hairline flex gap-3 px-4 items-center text-xs">
+        Opening scans… <progress className="flex-1 min-w-0" max={100} value={uploadProgress} />
+        <button className="btn btn-sm" onClick={cancel}>
+          Cancel
+        </button>
+      </div>
+    );
   if (!error) return null;
   return (
-    <div
-      className="px-4 py-2 flex items-center gap-2 text-[12px]"
-      style={{ background: 'color-mix(in oklab, var(--danger) 12%, var(--panel))', color: 'var(--danger)', borderBottom: '1px solid var(--line)' }}
-    >
+    <div role="alert" className="px-4 py-2 flex items-center gap-2 text-[12px] text-danger hairline">
       <Icon name="alert" size={13} />
       <span>{error}</span>
       <div className="grow-1" />
@@ -245,57 +223,64 @@ function ErrorBar() {
 
 export default function App() {
   useTweaksEffect();
-  const { activePane } = useStore();
-  const files = useStore((state) => state.files);
+  const {
+    activePane,
+    tweaksOpen,
+    setTweaksOpen,
+    files,
+    selectedFileId,
+    reportVersion,
+    openFiles,
+    uploading,
+  } = useStore();
+  const [expanded, setExpanded] = React.useState(false);
   const autoloadedRef = React.useRef(false);
-
   React.useEffect(() => {
-    if (autoloadedRef.current || files.length) return;
-
-    const params = new URLSearchParams(window.location.search);
-    const forceDemo = ['1', 'true', 'yes'].includes((params.get('demo') || '').toLowerCase());
-    const shouldAutoload = forceDemo || !window.localStorage.getItem(DEMO_AUTOSTART_KEY);
-
-    if (!shouldAutoload) return;
+    if (autoloadedRef.current || files.length || paired.length !== 2 || navigator.connection?.saveData)
+      return;
     autoloadedRef.current = true;
-
-    const bootstrapDemo = async () => {
-      const state = useStore.getState();
-      const demo = getLongitudinalDemoSession();
-      const added = state.addFiles(demo.files);
-      const prior = added.find((file) => file.demoRole === 'prior');
-      const current = added.find((file) => file.demoRole === 'current');
-
-      state.setModality(demo.modality);
-      state.setPatientContext(demo.patientContext);
-      if (prior?.resultTemplate) state.setResult(prior.id, prior.resultTemplate);
-      if (current?.resultTemplate) state.setResult(current.id, current.resultTemplate);
-      if (current) state.selectFile(current.id);
-      if (prior) state.setPriorFile(prior.id);
-      state.setComparisonTarget('prior');
-      state.setComparisonResult(demo.comparisonResult);
-      state.setComparisonMode(true);
-
-      if (!forceDemo) {
-        window.localStorage.setItem(DEMO_AUTOSTART_KEY, '1');
+    openFiles(paired, 'compare');
+  }, [openFiles, files.length]);
+  React.useEffect(() => setExpanded(false), [activePane, selectedFileId, files.length]);
+  React.useEffect(() => {
+    const key = (e) => {
+      if (e.key === 'Escape') {
+        if (tweaksOpen) setTweaksOpen(false);
+        else if (!document.querySelector('dialog[open]')) setExpanded(false);
       }
     };
-
-    bootstrapDemo();
-  }, [files.length]);
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [tweaksOpen, setTweaksOpen]);
 
   return (
-    <div className="h-full flex flex-col" style={{ background: 'var(--paper)' }}>
+    <div className="medgamma h-full flex flex-col" style={{ background: 'var(--paper)' }}>
       <TopBar />
       <ErrorBar />
-      <div className="flex-1 flex min-h-0">
-        <Sidebar />
-        <main className="flex-1 flex flex-col min-h-0">
+      <div className={'mg-outer flex-1 flex min-h-0' + (expanded ? ' expanded' : '')}>
+        <button
+          className="mg-show-controls btn"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <Icon name={expanded ? 'x' : 'layers'} size={14} />
+          {expanded ? 'Close controls' : 'Open scans & controls'}
+          <span className="grow-1" />
+          <span className="eyebrow">Local only</span>
+        </button>
+        <Sidebar close={() => setExpanded(false)} />
+        <main className="flex-1 flex flex-col min-h-0 min-w-0">
           {activePane === 'workspace' && (
             <>
-              <div className="flex-1 flex min-h-0">
-                <Viewer />
-                <AnalysisDrawer />
+              <div className="workspace flex-1 flex min-h-0">
+                {!files.length && uploading ? (
+                  <div className="flex-1 dot-grid m-4 surface flex items-center justify-center">
+                    <span className="spin" />
+                  </div>
+                ) : (
+                  <Viewer />
+                )}
+                <AnalysisDrawer key={selectedFileId} />
               </div>
               <GalleryStrip />
             </>
@@ -306,12 +291,14 @@ export default function App() {
               <GalleryStrip />
             </>
           )}
+          <div hidden={activePane !== 'reports'} className="reports-wrap flex-1 min-h-0 overflow-y-auto">
+            <Reports key={reportVersion} />
+          </div>
           {activePane === 'history' && <History />}
-          {activePane === 'export' && <PDFPreview />}
+          {activePane === 'export' && <PDFPreview key={selectedFileId} />}
         </main>
       </div>
       <TweaksPanel />
-      <DisclaimerModal />
     </div>
   );
 }
